@@ -44,6 +44,17 @@
   const chatBar = $("chat-bar");
   const chatInput = $("chat-input");
 
+  // Center-screen Full-Body Chat Spotlight elements
+  const chatSpotlight = $("chat-spotlight");
+  const spotlightBubble = $("spotlight-bubble");
+  const spotlightBubbleText = $("spotlight-bubble-text");
+  const spotlightHero = $("spotlight-hero");
+  const spotlightSprite = $("spotlight-sprite");
+  const spotlightForm = $("spotlight-form");
+  const spotlightInput = $("spotlight-input");
+  const btnSpotlightSend = $("btn-spotlight-send");
+  const btnSpotlightClose = $("btn-spotlight-close");
+
   const wiggleOverlay = $("wiggle-overlay");
   const wiggleRunner = $("wiggle-runner");
   const wiggleSprite = $("wiggle-sprite");
@@ -98,6 +109,11 @@
   let barLastRound = 0;
   let barWheelAngle = 0;
   let barTossTimer = null;
+
+  let chatSpotlightOpen = false;
+  let spotlightBusy = false;
+  let spotlightReadyFallbackTimer = null;
+  let spotlightAutoCloseTimer = null;
 
   // Live Mac physical sensor state pushed from native Swift PhysicalSensorHub
   const sensors = {
@@ -448,8 +464,36 @@
       const prevJumpKey = state.settings?.jumpHotkey;
       const prevWindowEdge = state.settings?.windowEdge;
       const prevPhys = state.settings?.physicalSensorsEnabled;
+      const prevIdleGifs = Array.isArray(state.settings?.musicIdleGifs) ? [...state.settings.musicIdleGifs] : [];
+      const prevHypeGifs = Array.isArray(state.settings?.musicHypeGifs) ? [...state.settings.musicHypeGifs] : [];
       const wasSynced = hostSettingsSynced;
       state.settings = { ...state.settings, ...snap.settings };
+      const nextIdleGifs = Array.isArray(state.settings?.musicIdleGifs) ? state.settings.musicIdleGifs : [];
+      const nextHypeGifs = Array.isArray(state.settings?.musicHypeGifs) ? state.settings.musicHypeGifs : [];
+      const idlePoolChanged = wasSynced && prevIdleGifs.join(",") !== nextIdleGifs.join(",");
+      const hypePoolChanged = wasSynced && prevHypeGifs.join(",") !== nextHypeGifs.join(",");
+      if (idlePoolChanged || hypePoolChanged) {
+        prewarmMusicGifs();
+        if (state.music?.playing && state.mood.startsWith("music_") && !activeDragGif && !activeCrawlGif) {
+          const addedIdle = idlePoolChanged ? nextIdleGifs.filter((g) => !prevIdleGifs.includes(g)) : [];
+          const addedHype = hypePoolChanged ? nextHypeGifs.filter((g) => !prevHypeGifs.includes(g)) : [];
+          const previewGif = addedHype[0] || addedIdle[0] || null;
+          if (previewGif) {
+            // Immediately preview the newly checked expression so user gets instant visual confirmation!
+            life.musicStage = addedHype.length > 0 ? "hype" : "anchor";
+            life.musicStageUntil = performance.now() + 6500;
+            life.musicNextSwapAt = performance.now() + 5500;
+            setMusicHypeGif(previewGif, { forceRestart: true, flipSide: false });
+          } else {
+            // If current sprite was just unchecked from the active pool, switch away immediately!
+            const activePool = life.musicStage === "hype" ? getMusicHypePool() : getMusicIdlePool();
+            if (life.audioHypeGif && !activePool.includes(life.audioHypeGif)) {
+              life.musicNextSwapAt = performance.now() + 5500;
+              setMusicHypeGif(activePool[0] || getMusicAnchorGif(), { forceRestart: true, flipSide: false });
+            }
+          }
+        }
+      }
       life.wigglePatrol = Boolean(state.settings.wigglePatrol);
       sensors.enabled = state.settings.physicalSensorsEnabled !== false;
       if (!sensors.enabled) {
@@ -486,6 +530,13 @@
       if (forceOneShotSeq) lastAppliedOneShotSeq = forceOneShotSeq;
       if (prevGif !== state.gif && !activeCrawlGif && !activeDragGif) {
         triggerSquash(1.04, 0.96, -24);
+      }
+    }
+    if (chatSpotlightOpen && !spotlightBusy && snap.gif && spotlightSprite) {
+      const nextUrl = `/assets/gifs/${snap.gif}`;
+      if (!spotlightSprite.src.endsWith(nextUrl)) {
+        spotlightSprite.src = nextUrl;
+        bounceSpotlightHero();
       }
     }
 
@@ -662,6 +713,18 @@
       wiggleText.textContent = state.wiggleMessage;
     }
 
+    if (snap.update) {
+      const updKey = `${snap.update.hasUpdate ? 1 : 0}:${snap.update.latestVersion || ""}`;
+      if (updKey !== window.__fanLastUpdateBadgeKey) {
+        window.__fanLastUpdateBadgeKey = updKey;
+        postBridge({
+          type: "updateState",
+          hasUpdate: Boolean(snap.update.hasUpdate),
+          latestVersion: snap.update.latestVersion || ""
+        });
+      }
+    }
+
     reportHitRects(true);
   }
 
@@ -800,6 +863,7 @@
   const RHYTHM_GIF_META = {
     "fan_26.gif": { beats: 1, anchorFrac: 0.17 }, // 6f 540ms, peakDown=frame 1
     "fan_28.gif": { beats: 1, anchorFrac: 0.17 }, // 6f 540ms, peakDown=frame 1
+    "fan_29.gif": { beats: 2, anchorFrac: 0.25 }, // 8f 960ms, 2-beat hands-up cheer bounce
     "fan_50.gif": { beats: 1, anchorFrac: 0.33 }, // 6f 500ms, peakDown=frame 2
     "fan_01.gif": { beats: 1, anchorFrac: 0.00 }, // 4f 500ms, peakDown=frame 0
     "fan_18.gif": { beats: 1, anchorFrac: 0.50 }, // 4f 330ms, peakDown=frame 2
@@ -941,8 +1005,8 @@
     reportHitRects(true);
   }
 
-  const DEFAULT_MUSIC_IDLE_GIFS = ["fan_26.gif", "fan_38.gif"];
-  const DEFAULT_MUSIC_HYPE_GIFS = ["fan_26.gif", "fan_28.gif", "fan_50.gif", "fan_48.gif"];
+  const DEFAULT_MUSIC_IDLE_GIFS = ["fan_26.gif", "fan_38.gif", "fan_29.gif"];
+  const DEFAULT_MUSIC_HYPE_GIFS = ["fan_26.gif", "fan_28.gif", "fan_29.gif", "fan_50.gif", "fan_48.gif"];
   function getMusicIdlePool() {
     const pool = state.settings?.musicIdleGifs;
     return Array.isArray(pool) && pool.length > 0 ? pool : DEFAULT_MUSIC_IDLE_GIFS;
@@ -1041,8 +1105,18 @@
     }
   }
 
+  function pickNextInPool(pool, currentGif) {
+    if (!Array.isArray(pool) || pool.length === 0) return getMusicAnchorGif();
+    if (pool.length === 1) return pool[0];
+    const idx = pool.indexOf(currentGif);
+    if (idx >= 0) {
+      return pool[(idx + 1) % pool.length];
+    }
+    return pool[life.musicPhraseIdx % pool.length];
+  }
+
   // BV12yyNzXE5w-inspired graduated phrase choreography (relaxed, musical 8-beat phrasing):
-  // Anchor (fan_26) -> Finger-Gun Bridge (fan_18/19, 680ms) -> Mirrored Chorus Pump (fan_50/28/48) -> Anchor Reset!
+  // Anchor (idlePool) -> Finger-Gun Bridge (fan_18/19, 680ms) -> Mirrored Chorus Pump (hypePool) -> Anchor Reset!
   function stepMusicChoreography(now, energy, onBeat, sideMode, drunkTier) {
     const canSwap = state.mood.startsWith("music_") && !activeDragGif && !activeCrawlGif;
     if (!canSwap) {
@@ -1064,7 +1138,7 @@
       if (now >= life.musicStageUntil) {
         life.musicStage = "hype";
         life.musicStageUntil = now + 6200;
-        life.musicNextSwapAt = now + 6800;
+        life.musicNextSwapAt = now + 5200;
         life.musicNextFlipAt = now + 3800;
         const firstHype = dynamicHypeList[life.musicPhraseIdx % dynamicHypeList.length];
         life.musicPhraseIdx += 1;
@@ -1075,56 +1149,61 @@
 
     // 2. Escalate from Anchor/Verse into Chorus via Finger-Gun Bridge on a beat!
     if (life.musicStage === "anchor") {
-      if (energy >= 0.54 && onBeat) {
+      if (energy >= 0.44 && onBeat) {
         life.musicStage = "bridge";
         life.musicStageUntil = now + 680;
         const bridgeGif = (drunkTier === "drunk" || drunkTier === "lifewater") ? "fan_19.gif" : "fan_18.gif";
         setMusicHypeGif(bridgeGif, { forceRestart: true, flipSide: false });
         return;
       }
-      // Calm verse: keep fan_26 anchor & gently alternate across user's musicIdleGifs on long phrases
+      // Calm verse: strictly stay within user's musicIdleGifs and cycle cleanly without repeating the same GIF twice
       if (!life.audioHypeGif || !idlePool.includes(life.audioHypeGif)) {
         setMusicHypeGif(anchorGif, { squash: false });
-        life.musicNextSwapAt = now + 9500;
+        life.musicNextSwapAt = now + 6200;
       } else if (idlePool.length > 1 && onBeat && now >= life.musicNextSwapAt) {
-        const nextIdle = idlePool[life.musicPhraseIdx % idlePool.length];
+        const nextIdle = pickNextInPool(idlePool, life.audioHypeGif);
         life.musicPhraseIdx += 1;
-        life.musicNextSwapAt = now + 9000;
+        life.musicNextSwapAt = now + 6200;
         setMusicHypeGif(nextIdle, { flipSide: false });
       }
       return;
     }
 
-    // 3. Hype Chorus stage: smooth pendulum mirroring + relaxed phrase cycling with anchor bridges!
+    // 3. Hype Chorus stage: smooth pendulum mirroring + relaxed phrase cycling strictly within user's musicHypeGifs!
     if (life.musicStage === "hype") {
-      if (energy >= 0.48) {
+      if (!life.audioHypeGif || !hypePool.includes(life.audioHypeGif)) {
+        setMusicHypeGif(dynamicHypeList[0] || hypePool[0], { squash: false });
+        life.musicNextSwapAt = now + 5200;
+        return;
+      }
+      if (energy >= 0.38) {
         life.musicStageUntil = Math.max(life.musicStageUntil, now + 4500);
       }
-      // Cool down cleanly on a beat back into fan_26 anchor!
-      if (energy < 0.36 && now >= life.musicStageUntil && onBeat) {
+      // Cool down cleanly on a beat back into user's idle anchor!
+      if (energy < 0.28 && now >= life.musicStageUntil && onBeat) {
         life.musicStage = "anchor";
-        life.musicNextSwapAt = now + 8500;
+        life.musicNextSwapAt = now + 6200;
         setMusicHypeGif(anchorGif, { flipSide: false });
         return;
       }
 
       // Smooth left <-> right mirror on musical 8-beat sub-phrases (3.6s ~ 4.8s)
       if (!sideMode && !life.isHovered && onBeat && now >= life.musicNextFlipAt) {
-        life.musicNextFlipAt = now + (energy >= 0.74 ? 3600 : 4600);
+        life.musicNextFlipAt = now + (energy >= 0.68 ? 3600 : 4600);
         phys.facing.target = phys.facing.target >= 0 ? -1 : 1;
         triggerSquash(1.07, 0.94, -28, phys.facing.target * 16);
       }
 
-      // Advance choreography pose on musical phrase boundary (~7s, inserting anchor fan_26 every 3rd step!)
+      // Advance choreography pose on musical phrase boundary (~5.2s)
       if (onBeat && now >= life.musicNextSwapAt) {
-        life.musicNextSwapAt = now + 7000;
+        life.musicNextSwapAt = now + 5200;
         const stepInPhrase = life.musicPhraseIdx % 3;
         life.musicPhraseIdx += 1;
-        if (stepInPhrase === 2 && hypePool.includes(anchorGif)) {
-          life.musicNextSwapAt = now + 4200;
+        if (stepInPhrase === 2 && hypePool.includes(anchorGif) && life.audioHypeGif !== anchorGif) {
+          life.musicNextSwapAt = now + 3800;
           setMusicHypeGif(anchorGif, { flipSide: false });
         } else {
-          const nextHype = dynamicHypeList[life.musicPhraseIdx % dynamicHypeList.length];
+          const nextHype = pickNextInPool(dynamicHypeList, life.audioHypeGif);
           setMusicHypeGif(nextHype, { flipSide: true });
         }
       }
@@ -1170,7 +1249,7 @@
   function maxPatrolLeftPx() {
     const vw = window.innerWidth || 640;
     const petW = mainPet.offsetWidth || 190;
-    const clonesW = clonesBar.children.length > 0 ? (clonesBar.offsetWidth + 24) : 16;
+    const clonesW = clonesBar.children.length > 0 ? (clonesBar.offsetWidth + 24) : 0;
     return Math.max(0, vw - petW - clonesW - 24);
   }
 
@@ -1183,7 +1262,7 @@
     const dt = Math.min(0.05, Math.max(0.004, (now - lastFrameTime) / 1000));
     lastFrameTime = now;
 
-    if (state.wiggleActive || barOpen || state.effectiveMode === "fullscreen_hidden") {
+    if (state.wiggleActive || barOpen || chatSpotlightOpen || state.effectiveMode === "fullscreen_hidden") {
       requestAnimationFrame(updateLifeLoop);
       return;
     }
@@ -1205,9 +1284,26 @@
       state.mood === "drinking" ||
       state.mood === "petted";
 
-    if (canCrawlOnSupport() && !life.dragging) {
+    if (life.dragging) {
+      // During active drag, __fanSlideOnBar / __fanDragLift exclusively owns patrolX — NEVER pull it back to 0!
+      life.patrolState = "rest";
+      if (activeCrawlGif) setCrawlGif(null);
+      if (wideMode) {
+        if (life.patrolX < -maxLeft) life.patrolX = -maxLeft;
+        if (life.patrolX > 0) life.patrolX = 0;
+      }
+    } else if (canCrawlOnSupport()) {
       if (state.mood === "long_thinking" && !life.isHovered && contextMenu.classList.contains("hidden")) {
+        if (life.patrolState !== "crawl") {
+          // Pick an inward crawl direction so starting near the left edge crawls right instead of hugging the wall
+          if (life.patrolX <= -maxLeft + 60) {
+            life.patrolDir = 1;
+          } else if (life.patrolX >= -60) {
+            life.patrolDir = -1;
+          }
+        }
         life.patrolState = "crawl";
+        life.wasLongThinkingCrawl = true;
         if (!activeCrawlGif) setCrawlGif(pickWiggleGif());
         const spd = Math.max(22, Number(state.settings?.crawlSpeed || 48) * 0.55);
         life.patrolX += life.patrolDir * spd * dt;
@@ -1270,6 +1366,19 @@
       } else {
         life.patrolState = "rest";
         if (activeCrawlGif) setCrawlGif(null);
+        // Smoothly glide back to user's anchored X position after long_thinking crawl finishes
+        if (life.wasLongThinkingCrawl && typeof life.preferredXRatio === "number") {
+          const homeX = -Math.round((1 - life.preferredXRatio) * maxLeft);
+          const diffHome = homeX - life.patrolX;
+          if (Math.abs(diffHome) <= 2) {
+            life.patrolX = homeX;
+            life.patrolTargetX = homeX;
+            life.wasLongThinkingCrawl = false;
+          } else {
+            life.patrolX += diffHome * Math.min(1, dt * 6);
+            life.patrolTargetX = life.patrolX;
+          }
+        }
       }
       if (life.patrolX < -maxLeft) {
         life.patrolX = -maxLeft;
@@ -1284,10 +1393,22 @@
 
     // Flip HUD / bubble side based on real left vs right available room so overlays NEVER clip off-edge!
     const vw = window.innerWidth || 640;
-    const petCenterApproxX = vw - 105 + life.patrolX;
-    const spaceLeft = petCenterApproxX - 80;
-    const spaceRight = vw - (petCenterApproxX + 80);
-    mainPetWrap.classList.toggle("hud-right", wideMode && spaceLeft < 245 && spaceRight > spaceLeft);
+    const petW = mainPet.offsetWidth || 190;
+    const petRightApprox = vw - 12 + life.patrolX;
+    const petLeftApprox = petRightApprox - petW;
+    const spaceLeft = Math.max(0, petLeftApprox - 10);
+    const spaceRight = Math.max(0, vw - petRightApprox - 10);
+    const wasHudRight = mainPetWrap.classList.contains("hud-right");
+    const wantHudRight = wideMode && (wasHudRight
+      ? (spaceLeft < 265 && spaceRight + 20 > spaceLeft)
+      : (spaceLeft < 245 && spaceRight > spaceLeft));
+    mainPetWrap.classList.toggle("hud-right", wantHudRight);
+    const besideAvail = wantHudRight ? spaceRight : spaceLeft;
+    const clampedBesideW = Math.max(140, Math.min(252, Math.floor(besideAvail)));
+    document.documentElement.style.setProperty("--overlay-beside-max-w", `${clampedBesideW}px`);
+    const aboveAvail = wantHudRight ? (vw - petLeftApprox - 12) : (petRightApprox - 12);
+    const clampedAboveW = Math.max(160, Math.min(264, Math.floor(aboveAvail)));
+    document.documentElement.style.setProperty("--overlay-max-w", `${clampedAboveW}px`);
 
     // 2. Unified Bezel Duck / Pop-Out (Bottom Bezel OR Sideways Right Wall!)
     const visRect = getVisiblePetRect();
@@ -1543,10 +1664,10 @@
         document.documentElement.style.setProperty("--audio-glow", (0.14 + downbeatPulse * 0.28).toFixed(2));
 
         const synthEnergy = state.music.vibe === "rock"
-          ? (0.56 + 0.2 * Math.sin(t * 0.28))
+          ? (0.56 + 0.18 * Math.sin(t * 0.35))
           : state.music.vibe === "emo"
             ? 0.24
-            : (0.42 + 0.2 * Math.sin(t * 0.22));
+            : (0.40 + 0.16 * Math.sin(t * 0.34));
         stepMusicChoreography(now, synthEnergy, beatFrac < 0.08, sideMode, drunkTier);
       }
     } else if (life.audioHypeGif || canvasPlayer.active) {
@@ -1652,6 +1773,7 @@
   function setWiggleActive(active, message) {
     if (active) {
       if (barOpen) closeBarStage();
+      if (chatSpotlightOpen) closeChatSpotlight(false);
       wiggleText.textContent = message || "坐太久啦！醺儿沿着底边蠕动提醒——快起身喝水拉伸！";
       wiggleSprite.src = `/assets/gifs/${pickWiggleGif()}`;
       stage.classList.add("hidden");
@@ -1705,6 +1827,25 @@
     lastHitReport = now;
 
     const rects = [];
+
+    // 0a. When Center-Screen Full-Body Chat Spotlight is open, ONLY spotlight elements are interactive
+    if (chatSpotlightOpen && chatSpotlight) {
+      for (const el of chatSpotlight.querySelectorAll(".hit-target")) {
+        const r = el.getBoundingClientRect();
+        if (r.width > 2 && r.height > 2 && r.right > 0 && r.left < window.innerWidth) {
+          const cs = getComputedStyle(el);
+          if (cs.display === "none" || cs.pointerEvents === "none") continue;
+          rects.push({
+            x: Math.round(Math.max(0, r.left - 6)),
+            y: Math.round(Math.max(0, r.top - 6)),
+            w: Math.round(r.width + 12),
+            h: Math.round(r.height + 12)
+          });
+        }
+      }
+      postBridge({ type: "hitRects", rects });
+      return;
+    }
 
     // 0. When in-overlay Pandemonium Bar Counter is open, ONLY bar UI blocks are interactive (rest stays 100% click-through!)
     if (barOpen && barStage) {
@@ -1812,6 +1953,14 @@
         life.patrolState = "rest";
         setCrawlGif(null);
       }
+      if (isWidePatrolMode() && !life.dragging && typeof life.preferredXRatio === "number") {
+        const maxLeft = maxPatrolLeftPx();
+        const target = -Math.round((1 - life.preferredXRatio) * maxLeft);
+        life.patrolX = target;
+        life.patrolTargetX = target;
+        life.patrolState = "rest";
+        mainPetWrap.style.transform = `translate3d(${target.toFixed(1)}px, 0, 0)`;
+      }
       applySprite(activeDragGif || activeCrawlGif || state.gif || "fan_33.gif");
       triggerSquash(1.06, 0.95, -40);
       if (state.effectiveMode === "fullscreen_bottom_peek" || state.effectiveMode === "fullscreen_side_peek") {
@@ -1842,7 +1991,7 @@
     // Derive true hover state from native macOS cursor (never gets stuck when ignoresMouseEvents flips!)
     let overPet = false;
     let overHud = false;
-    if (life.cursorInside && !state.wiggleActive && !barOpen) {
+    if (life.cursorInside && !state.wiggleActive && !barOpen && !chatSpotlightOpen) {
       const vis = getVisiblePetRect();
       if (vis && x >= vis.left && x <= vis.right && y >= vis.top && y <= vis.bottom) {
         overPet = true;
@@ -1888,7 +2037,9 @@
     hideHudNow();
     life.dragging = true;
     life.slidOnBar = false;
-    life.dragStartPatrolX = life.patrolX;
+    if (typeof life.dragStartPatrolX !== "number") {
+      life.dragStartPatrolX = life.patrolX;
+    }
     document.body.classList.add("is-dragging");
     if (state.settings?.dragEffects !== false) {
       const tier = state.drunkTier || (state.bac >= 90 ? "lifewater" : state.bac >= 70 ? "drunk" : state.bac >= 35 ? "tipsy" : "sober");
@@ -1922,32 +2073,44 @@
   window.__fanSlideOnBar = (dx) => {
     const maxLeft = maxPatrolLeftPx();
     const base = typeof life.dragStartPatrolX === "number" ? life.dragStartPatrolX : life.patrolX;
+    const prev = life.patrolX;
     const next = Math.min(0, Math.max(-maxLeft, base + dx));
+    const stepDx = next - prev;
     life.slidOnBar = true;
     life.patrolX = next;
     life.patrolTargetX = next;
     life.patrolState = "rest";
+    // Apply transform immediately on the same tick for zero-lag horizontal tracking
+    mainPetWrap.style.transform = `translate3d(${next.toFixed(1)}px, 0, 0)`;
     if (maxLeft > 4) {
       life.preferredXRatio = Math.min(1, Math.max(0, 1 - (-next / maxLeft)));
     }
-    if (Math.abs(dx) > 4) {
-      phys.facing.target = dx < 0 ? 1 : -1;
+    // Use instantaneous step direction (with deadband) instead of total dx to prevent rapid flip-flop jitter
+    if (Math.abs(stepDx) > 2.5) {
+      phys.facing.target = stepDx < 0 ? 1 : -1;
     }
+  };
+
+  window.__fanDragLift = () => {
+    // Synchronously zero patrolX when lifting off a wide window edge into free-float panel
+    life.slidOnBar = false;
+    life.patrolX = 0;
+    life.patrolTargetX = 0;
+    life.patrolState = "rest";
+    mainPetWrap.style.transform = "translate3d(0, 0, 0)";
   };
 
   window.__fanSnapRatio = (ratio) => {
     const r = Math.min(1, Math.max(0, Number(ratio)));
     life.preferredXRatio = r;
-    const apply = () => {
+    if (isWidePatrolMode()) {
       const maxLeft = maxPatrolLeftPx();
       const target = -Math.round((1 - r) * maxLeft);
       life.patrolX = target;
       life.patrolTargetX = target;
       life.patrolState = "rest";
-    };
-    apply();
-    // Re-apply once layout width finishes resizing after mode switch
-    setTimeout(apply, 90);
+      mainPetWrap.style.transform = `translate3d(${target.toFixed(1)}px, 0, 0)`;
+    }
   };
 
   window.__fanSnapToast = (msg) => {
@@ -1991,13 +2154,13 @@
     life.dragging = true;
     if (state.settings?.dragEffects === false) return;
     const v = isSideWallMode() ? -vy : vx;
-    const targetTilt = Math.max(-18, Math.min(18, -v * 0.02));
-    life.dragTiltTarget = life.dragTiltTarget * 0.55 + targetTilt * 0.45;
-    life.dragStretchY = Math.max(-0.04, Math.min(0.06, vy * 0.0001));
+    const targetTilt = Math.max(-13, Math.min(13, -v * 0.012));
+    life.dragTiltTarget = life.dragTiltTarget * 0.72 + targetTilt * 0.28;
+    life.dragStretchY = Math.max(-0.03, Math.min(0.045, vy * 0.00007));
 
     const speed = Math.hypot(vx, vy);
     const now = performance.now();
-    if (speed > 420 && now - life.lastDragParticleAt > 240) {
+    if (speed > 520 && now - life.lastDragParticleAt > 280) {
       life.lastDragParticleAt = now;
       spawnParticles(["✨"], 1);
     }
@@ -2006,6 +2169,7 @@
   window.__fanDragEnd = () => {
     const didSlide = Boolean(life.slidOnBar);
     life.slidOnBar = false;
+    life.dragStartPatrolX = null;
     life.dragging = false;
     life.dragTiltTarget = 0;
     life.dragStretchY = 0;
@@ -2073,10 +2237,16 @@
       if (!moved && dist > 6) {
         moved = true;
         life.dragging = true;
-        postBridge({ type: "dragStart" });
-      }
-      if (moved) {
-        postBridge({ type: "dragMove" });
+        life.dragStartPatrolX = life.patrolX;
+        const pr = mainPet.getBoundingClientRect();
+        const grabOffsetFromRight = Math.max(20, Math.min(260, pr.right - e.clientX));
+        const grabOffsetFromBottom = Math.max(16, Math.min(220, pr.bottom - e.clientY));
+        postBridge({
+          type: "dragStart",
+          grabOffsetFromRight: Math.round(grabOffsetFromRight),
+          grabOffsetFromBottom: Math.round(grabOffsetFromBottom),
+          petWidth: Math.round(pr.width || 200)
+        });
       }
     });
 
@@ -2358,7 +2528,115 @@
 
   let chatOpen = false;
 
+  function bounceSpotlightHero() {
+    if (!spotlightHero) return;
+    spotlightHero.classList.remove("pop-bounce");
+    void spotlightHero.offsetWidth;
+    spotlightHero.classList.add("pop-bounce");
+  }
+
+  function clearSpotlightAutoClose() {
+    clearTimeout(spotlightAutoCloseTimer);
+    spotlightAutoCloseTimer = null;
+  }
+
+  function scheduleSpotlightAutoClose(ms = 6500) {
+    clearSpotlightAutoClose();
+    spotlightAutoCloseTimer = setTimeout(() => {
+      if (chatSpotlightOpen && !spotlightBusy && !(spotlightInput && spotlightInput.value.trim().length > 0)) {
+        closeChatSpotlight(true);
+      }
+    }, ms);
+  }
+
+  function pickSpotlightGreetingGif() {
+    if (state.bac >= 70) return "fan_37.gif";
+    if (state.bac >= 35) return "fan_36.gif";
+    return "fan_31.gif";
+  }
+
+  function showSpotlightReply(text, isError = false) {
+    if (!chatSpotlightOpen || !spotlightBubble || !spotlightBubbleText) return;
+    spotlightBusy = false;
+    spotlightBubble.classList.remove("thinking");
+    spotlightBubbleText.textContent = text;
+    if (spotlightInput) {
+      spotlightInput.disabled = false;
+      spotlightInput.focus();
+    }
+    if (btnSpotlightSend) btnSpotlightSend.disabled = false;
+    if (spotlightSprite && state.gif && !isError) {
+      spotlightSprite.src = `/assets/gifs/${state.gif}`;
+    }
+    bounceSpotlightHero();
+    reportHitRects(true);
+    scheduleSpotlightAutoClose(6500);
+  }
+
+  function revealChatSpotlightReady() {
+    clearTimeout(spotlightReadyFallbackTimer);
+    if (!chatSpotlightOpen || !chatSpotlight) return;
+    chatSpotlight.classList.add("spotlight-ready");
+    reportHitRects(true);
+    if (spotlightInput) {
+      spotlightInput.focus();
+      spotlightInput.select();
+    }
+  }
+
+  window.__fanChatSpotlightReady = () => revealChatSpotlightReady();
+
+  function openChatSpotlight() {
+    if (!chatSpotlight || !spotlightInput) return;
+    hideMenu();
+    hideHudNow();
+    if (barOpen) closeBarStage();
+    clearSpotlightAutoClose();
+    chatSpotlightOpen = true;
+    chatOpen = true;
+    spotlightBusy = false;
+
+    if (spotlightSprite) {
+      spotlightSprite.src = `/assets/gifs/${pickSpotlightGreetingGif()}`;
+    }
+    if (spotlightBubble && spotlightBubbleText) {
+      spotlightBubble.classList.remove("thinking");
+      spotlightBubbleText.textContent = state.bac >= 60
+        ? "嗝～达令突然把我拉到屏幕正中间，是想说什么悄悄话嘛？"
+        : "达令叫我？说吧，醺儿正看着你呢♪";
+    }
+    spotlightInput.disabled = false;
+    if (btnSpotlightSend) btnSpotlightSend.disabled = false;
+
+    chatSpotlight.classList.remove("spotlight-ready");
+    stage.classList.add("hidden");
+    chatSpotlight.classList.remove("hidden");
+    postBridge({ type: "setChatSpotlight", active: true });
+    clearTimeout(spotlightReadyFallbackTimer);
+    spotlightReadyFallbackTimer = setTimeout(revealChatSpotlightReady, 85);
+  }
+
+  function closeChatSpotlight(restoreFocus = true) {
+    if (!chatSpotlightOpen) return;
+    clearTimeout(spotlightReadyFallbackTimer);
+    clearSpotlightAutoClose();
+    chatSpotlightOpen = false;
+    chatOpen = false;
+    spotlightBusy = false;
+    if (spotlightInput) spotlightInput.blur();
+    chatSpotlight.classList.remove("spotlight-ready");
+    chatSpotlight.classList.add("hidden");
+    if (!state.wiggleActive && !barOpen) stage.classList.remove("hidden");
+    postBridge({ type: "setChatSpotlight", active: false });
+    postBridge({ type: "chatClose", restoreFocus });
+    setTimeout(() => reportHitRects(true), 80);
+  }
+
   function openChatBar() {
+    if (state.settings?.chatSpotlight !== false && chatSpotlight && spotlightInput) {
+      openChatSpotlight();
+      return;
+    }
     if (!chatBar || !chatInput) return;
     hideMenu();
     hideHudNow();
@@ -2377,6 +2655,10 @@
   }
 
   function closeChatBar(restoreFocus = true) {
+    if (chatSpotlightOpen) {
+      closeChatSpotlight(restoreFocus);
+      return;
+    }
     if (!chatBar || !chatOpen) return;
     chatOpen = false;
     chatBar.classList.add("hidden");
@@ -2388,6 +2670,75 @@
 
   window.__fanOpenChat = () => openChatBar();
   window.__fanCloseChat = () => closeChatBar(false);
+
+  if (spotlightHero) {
+    spotlightHero.addEventListener("click", () => {
+      bounceSpotlightHero();
+      if (spotlightInput && !spotlightInput.disabled) spotlightInput.focus();
+    });
+  }
+
+  if (btnSpotlightClose) {
+    btnSpotlightClose.addEventListener("click", () => closeChatSpotlight(true));
+  }
+
+  if (spotlightForm && spotlightInput) {
+    spotlightInput.addEventListener("input", () => {
+      if (spotlightInput.value.trim().length > 0) {
+        clearSpotlightAutoClose();
+      }
+    });
+
+    spotlightForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (spotlightBusy) return;
+      const text = spotlightInput.value.trim();
+      spotlightInput.value = "";
+      if (!text) {
+        closeChatSpotlight(true);
+        return;
+      }
+      clearSpotlightAutoClose();
+      spotlightBusy = true;
+      spotlightInput.disabled = true;
+      if (btnSpotlightSend) btnSpotlightSend.disabled = true;
+      if (spotlightBubble && spotlightBubbleText) {
+        spotlightBubble.classList.add("thinking");
+        spotlightBubbleText.textContent = "醺儿正在想怎么回你…";
+      }
+      if (spotlightSprite) {
+        spotlightSprite.src = "/assets/gifs/fan_25.gif";
+      }
+      try {
+        const res = await fetch("/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text })
+        });
+        const data = await res.json();
+        if (!chatSpotlightOpen) return;
+        if (!data?.ok) {
+          showSpotlightReply(data?.error ? `没听清：${data.error}` : "唔，脑子喝迷糊了一下，达令再说一遍嘛～", true);
+        } else if (data.reply && spotlightBusy) {
+          showSpotlightReply(data.reply, false);
+        } else if (spotlightBusy) {
+          showSpotlightReply("收到啦，达令♪", false);
+        }
+      } catch {
+        if (chatSpotlightOpen) {
+          showSpotlightReply("唔，刚刚走神没听清，亲爱的再说一句嘛～", true);
+        }
+      }
+    });
+
+    spotlightInput.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        spotlightInput.value = "";
+        closeChatSpotlight(true);
+      }
+    });
+  }
 
   if (chatBar && chatInput) {
     chatBar.addEventListener("submit", async (e) => {
@@ -2944,6 +3295,10 @@
   }
 
   document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && chatSpotlightOpen) {
+      closeChatSpotlight(true);
+      return;
+    }
     if (e.key === "Escape" && barOpen) {
       closeBarStage();
     }
@@ -2964,6 +3319,8 @@
         } else if (msg.type === "bubble") {
           if (barOpen && barSpeechText && msg.text) {
             barSpeechText.textContent = msg.text;
+          } else if (chatSpotlightOpen && spotlightBubbleText && msg.text) {
+            showSpotlightReply(msg.text, false);
           } else {
             showBubble(msg.text, msg.tone || "normal", msg.durationMs || 5200);
           }

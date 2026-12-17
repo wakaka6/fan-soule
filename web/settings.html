@@ -195,12 +195,122 @@
       opacity: 1;
     }
 
+    .nav-badge-dot {
+      margin-left: auto;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #ff9f0a;
+      box-shadow: 0 0 0 2px rgba(255, 159, 10, 0.22);
+      display: none;
+      flex-shrink: 0;
+    }
+
+    .nav-badge-dot.show {
+      display: inline-block;
+    }
+
+    .nav-item.active .nav-badge-dot {
+      background: #ffffff;
+      box-shadow: none;
+    }
+
     .sidebar-footer {
-      padding: 8px 8px 2px;
+      padding: 8px 6px 2px;
+      margin-top: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .sidebar-repo-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      min-height: 26px;
+      gap: 4px;
+      padding-top: 6px;
+      border-top: 1px solid var(--sidebar-border);
+    }
+
+    .sidebar-repo-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      flex: 1;
+      padding: 3px 5px;
+      border: none;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 11px;
+      cursor: default;
+      transition: background 0.14s ease, color 0.14s ease;
+    }
+
+    .sidebar-repo-link:hover {
+      background: var(--sidebar-hover);
+      color: var(--text-primary);
+    }
+
+    .sidebar-repo-link span {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .sidebar-gh-icon {
+      width: 13px;
+      height: 13px;
+      flex-shrink: 0;
+      fill: currentColor;
+      opacity: 0.78;
+    }
+
+    .sidebar-star-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      padding: 0;
+      border-radius: 6px;
+      border: none;
+      background: transparent;
+      color: var(--text-tertiary);
+      flex-shrink: 0;
+      cursor: default;
+      transition: background 0.14s ease, color 0.14s ease, transform 0.12s ease;
+    }
+
+    .sidebar-star-btn:hover {
+      background: var(--sidebar-hover);
+      color: #d97706;
+    }
+
+    .sidebar-star-btn:active {
+      transform: scale(0.92);
+    }
+
+    .sidebar-star-btn.starred {
+      color: #d97706;
+    }
+
+    .sidebar-star-icon {
+      width: 13.5px;
+      height: 13.5px;
+      flex-shrink: 0;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.5;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .sidebar-star-btn.starred .sidebar-star-icon {
+      fill: currentColor;
+      stroke: currentColor;
     }
 
     .save-pill {
@@ -678,8 +788,25 @@
     .adv-grid {
       display: grid;
       grid-template-columns: 1fr;
-      gap: 8px;
+      gap: 10px;
       margin-top: 10px;
+    }
+
+    .adv-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .adv-field label {
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--text-secondary);
+    }
+
+    .adv-hint {
+      font-size: 11px;
+      color: var(--text-tertiary);
     }
 
     .llm-preview {
@@ -859,6 +986,126 @@
       font-size: 11.5px;
       color: var(--text-secondary);
     }
+
+    /* About & Auto Update */
+    .about-hero {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 14px 16px;
+    }
+
+    .about-hero img {
+      width: 56px;
+      height: 56px;
+      object-fit: contain;
+      flex-shrink: 0;
+    }
+
+    .about-hero-meta {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .about-hero-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .version-pill {
+      font-size: 11px;
+      font-weight: 500;
+      padding: 1.5px 7px;
+      border-radius: 999px;
+      background: var(--chip-bg);
+      border: 1px solid var(--chip-border);
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .about-hero-desc {
+      margin-top: 3px;
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .update-progress-wrap {
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+      width: 100%;
+    }
+
+    .update-progress-wrap.show {
+      display: flex;
+    }
+
+    .update-progress-track {
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--chip-bg);
+      overflow: hidden;
+    }
+
+    .update-progress-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: var(--accent);
+      transition: width 0.2s ease;
+    }
+
+    .release-notes-box {
+      display: none;
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: var(--subtle-bg);
+      border: 1px solid var(--chip-border);
+      font-size: 12px;
+      line-height: 1.55;
+      color: var(--text-secondary);
+      white-space: pre-wrap;
+      max-height: 136px;
+      overflow-y: auto;
+      user-select: text;
+    }
+
+    .release-notes-box.show {
+      display: block;
+    }
+
+    .btn-star {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .btn-star svg {
+      width: 12px;
+      height: 12px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.6;
+      stroke-linejoin: round;
+      flex-shrink: 0;
+      opacity: 0.78;
+    }
+
+    .btn-star.starred svg {
+      fill: #d97706;
+      stroke: #d97706;
+      opacity: 1;
+    }
+
+    .btn-star.starred {
+      color: var(--text-primary);
+    }
   </style>
 </head>
 <body>
@@ -874,91 +1121,93 @@
       </div>
 
       <nav class="nav-list" role="tablist">
-        <button class="nav-item active" type="button" data-pane="general" data-title="通用与窗口">
+        <button class="nav-item active" type="button" data-pane="general" data-title="通用">
           <svg viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="13" rx="2.5"/><path d="M2.5 7.5h15"/><circle cx="5.2" cy="5.5" r="0.6" fill="currentColor"/><circle cx="7.4" cy="5.5" r="0.6" fill="currentColor"/></svg>
-          <span>通用与窗口</span>
+          <span>通用</span>
         </button>
-        <button class="nav-item" type="button" data-pane="interact" data-title="互动与传感">
+        <button class="nav-item" type="button" data-pane="interact" data-title="互动">
           <svg viewBox="0 0 20 20"><path d="M3.5 6h13M3.5 10h13M3.5 14h13"/><circle cx="7.5" cy="6" r="1.7" fill="var(--content-bg)"/><circle cx="12.5" cy="10" r="1.7" fill="var(--content-bg)"/><circle cx="8.5" cy="14" r="1.7" fill="var(--content-bg)"/></svg>
-          <span>互动与传感</span>
+          <span>互动</span>
         </button>
         <button class="nav-item" type="button" data-pane="music" data-title="音乐与场景">
           <svg viewBox="0 0 20 20"><path d="M8 14.5V5.2l8-1.7v9.3"/><circle cx="5.8" cy="14.7" r="2.2"/><circle cx="13.8" cy="13" r="2.2"/></svg>
           <span>音乐与场景</span>
         </button>
-        <button class="nav-item" type="button" data-pane="notebook" data-title="对话与小酒本">
+        <button class="nav-item" type="button" data-pane="notebook" data-title="对话与记忆">
           <svg viewBox="0 0 20 20"><path d="M4.5 3.5h9.5a2 2 0 0 1 2 2v11H6.5a2 2 0 0 0-2 2v-15z"/><path d="M6.5 16.5H16M7.5 7h5.5M7.5 10h4"/></svg>
-          <span>对话与小酒本</span>
+          <span>对话与记忆</span>
         </button>
-        <button class="nav-item" type="button" data-pane="system" data-title="快捷键与系统">
+        <button class="nav-item" type="button" data-pane="system" data-title="系统">
           <svg viewBox="0 0 20 20"><rect x="2.5" y="5" width="15" height="10" rx="2"/><path d="M5.5 8.5h1M8.5 8.5h1M11.5 8.5h1M14.5 8.5h0.5M6.5 11.8h7"/></svg>
-          <span>快捷键与系统</span>
+          <span>系统</span>
+        </button>
+        <button class="nav-item" type="button" data-pane="about" data-title="关于">
+          <svg viewBox="0 0 20 20"><path d="M10 3.2l2.1 4.2 4.6.7-3.3 3.2.8 4.6L10 13.7l-4.2 2.2.8-4.6-3.3-3.2 4.6-.7z"/></svg>
+          <span>关于</span>
+          <span id="nav-update-dot" class="nav-badge-dot" title="有可用更新"></span>
         </button>
       </nav>
 
       <div class="sidebar-footer">
         <span id="save-pill" class="save-pill">已保存</span>
+        <div class="sidebar-repo-row">
+          <button id="btn-sidebar-repo" class="sidebar-repo-link" type="button" title="打开 GitHub 仓库 https://github.com/wakaka6/fan-soule">
+            <svg class="sidebar-gh-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+            <span>wakaka6/fan-soule</span>
+          </button>
+          <button id="btn-sidebar-star" class="sidebar-star-btn" type="button" title="给项目点 Star（已 Star 不会取消）" aria-label="给项目点 Star">
+            <svg class="sidebar-star-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.2l2.1 4.25 4.7.68-3.4 3.32.8 4.68L10 13.9l-4.2 2.23.8-4.68-3.4-3.32 4.7-.68z"/></svg>
+          </button>
+        </div>
       </div>
     </aside>
 
     <!-- Right Content Pane -->
     <main class="content-pane">
       <header class="pane-toolbar">
-        <div id="pane-title" class="pane-title">通用与窗口</div>
+        <div id="pane-title" class="pane-title">通用</div>
       </header>
 
       <div class="pane-scroll">
-        <!-- PANE 1: General & Window -->
+        <!-- PANE 1: General -->
         <section id="pane-general" class="pane-section active">
-          <div class="group-label">位置与停靠</div>
+          <div class="group-label">位置</div>
           <div class="group-card">
             <div class="row">
-              <div class="row-label">
-                <strong>停靠模式</strong>
-                <small>跟随当前聚焦窗口，或固定在 Kitty 与屏幕边缘</small>
-              </div>
+              <div class="row-label"><strong>停靠模式</strong></div>
               <div class="row-control">
                 <select id="anchorMode">
-                  <option value="focused">跟随聚焦窗口</option>
+                  <option value="focused">跟随当前窗口</option>
                   <option value="kitty">仅贴 Kitty 窗口</option>
-                  <option value="edge_right">屏幕右侧边缘</option>
-                  <option value="dock_bottom">屏幕底部 Dock 上沿</option>
+                  <option value="edge_right">屏幕右侧</option>
+                  <option value="dock_bottom">程序坞上沿</option>
                   <option value="free">自由拖拽</option>
                 </select>
               </div>
             </div>
             <div class="row">
-              <div class="row-label">
-                <strong>窗口内位置</strong>
-                <small>跟随窗口时的吸附边缘，拖拽角色可随时微调位置</small>
-              </div>
+              <div class="row-label"><strong>窗口内位置</strong></div>
               <div class="row-control">
                 <select id="windowEdge">
                   <option value="auto">自动</option>
-                  <option value="top">窗口顶沿</option>
-                  <option value="bottom">窗口底沿</option>
-                  <option value="right">窗口右侧</option>
+                  <option value="top">顶沿</option>
+                  <option value="bottom">底沿</option>
+                  <option value="right">右侧</option>
                 </select>
               </div>
             </div>
             <div class="row">
-              <div class="row-label">
-                <strong>全屏时行为</strong>
-                <small>在原生全屏空间下自动调整位置以避免遮挡内容</small>
-              </div>
+              <div class="row-label"><strong>全屏时</strong></div>
               <div class="row-control">
                 <select id="fullscreenPolicy">
-                  <option value="bottom_peek">底边缩头探头</option>
-                  <option value="side_peek">右侧横向探头</option>
+                  <option value="bottom_peek">底边探头</option>
+                  <option value="side_peek">右侧探头</option>
                   <option value="hide">自动隐藏</option>
                 </select>
               </div>
             </div>
             <div class="row">
-              <div class="row-label">
-                <strong>角色缩放比例</strong>
-                <small>支持 60% 至 150% 无级调节</small>
-              </div>
+              <div class="row-label"><strong>缩放</strong></div>
               <div class="slider-wrap">
                 <input id="scale" type="range" min="0.6" max="1.5" step="0.05" />
                 <span id="scale-val" class="val-badge">100%</span>
@@ -966,88 +1215,72 @@
             </div>
           </div>
 
-          <div class="group-label">系统权限</div>
+          <div class="group-label">权限</div>
           <div class="group-card">
             <div class="row">
               <div class="row-label">
-                <strong>辅助功能权限</strong>
-                <small>授权后可精准定位聚焦窗口与聊天输入框边缘</small>
+                <strong>辅助功能</strong>
+                <small>用于贴合窗口边缘</small>
               </div>
               <div class="row-control">
                 <span id="ax-status" class="ax-badge">检测中</span>
                 <button id="btn-ax" class="btn" type="button">打开设置</button>
-                <button id="btn-reveal-app" class="btn" type="button" title="在访达中显示 FanSoule.app">在访达中显示</button>
+                <button id="btn-reveal-app" class="btn" type="button" title="在访达中显示应用">显示应用</button>
               </div>
             </div>
           </div>
-          <div class="group-footnote">如果系统设置列表中未自动出现 FanSoule，可点击「在访达中显示」并将其拖入辅助功能列表。</div>
         </section>
 
-        <!-- PANE 2: Interaction & Physical Sensors -->
+        <!-- PANE 2: Interaction & Sensors -->
         <section id="pane-interact" class="pane-section">
-          <div class="group-label">物理与动效</div>
+          <div class="group-label">动效</div>
           <div class="group-card">
             <div class="row">
-              <div class="row-label">
-                <strong>对话框蠕动爬行巡逻</strong>
-                <small>在聚焦窗口或 Kitty 边缘定时用蠕动动图来回移动</small>
-              </div>
+              <div class="row-label"><strong>沿边巡逻</strong></div>
               <label class="switch"><input id="wigglePatrol" type="checkbox" /><span class="slider-toggle"></span></label>
             </div>
             <div class="row">
-              <div class="row-label">
-                <strong>蠕动速度</strong>
-                <small>沿边缘爬行时的移动速率</small>
-              </div>
+              <div class="row-label"><strong>移动速度</strong></div>
               <div class="slider-wrap">
                 <input id="crawlSpeed" type="range" min="28" max="130" step="2" />
                 <span id="crawlSpeed-val" class="val-badge">64 px/s</span>
               </div>
             </div>
             <div class="row">
-              <div class="row-label">
-                <strong>蠕动休息间隔</strong>
-                <small>每次移动后的安静停留时长</small>
-              </div>
+              <div class="row-label"><strong>停留间隔</strong></div>
               <div class="slider-wrap">
                 <input id="crawlIntervalSec" type="range" min="10" max="180" step="5" />
                 <span id="crawlIntervalSec-val" class="val-badge">45s</span>
               </div>
             </div>
             <div class="row">
-              <div class="row-label">
-                <strong>拖动拎起动效</strong>
-                <small>拖拽时切换挣扎姿态、按惯性摆动并在松手时回弹</small>
-              </div>
+              <div class="row-label"><strong>拖拽物理动效</strong></div>
               <label class="switch"><input id="dragEffects" type="checkbox" /><span class="slider-toggle"></span></label>
             </div>
           </div>
 
-          <div class="group-label">Mac 物理传感联动</div>
+          <div class="group-label">Mac 传感</div>
           <div class="group-card">
             <div class="row">
               <div class="row-label">
-                <strong>启用硬件传感联动</strong>
-                <small>零权限读取屏幕开合角、亮度、机身热状态与 Force Touch 压感</small>
+                <strong>传感联动</strong>
+                <small>响应屏幕开合、亮度、温度与压感</small>
               </div>
               <label class="switch"><input id="physicalSensorsEnabled" type="checkbox" /><span class="slider-toggle"></span></label>
             </div>
             <div class="row stacked">
               <div id="sensor-telemetry-chips" class="chip-strip">
-                <span class="habit-chip" id="sens-lid">开合角：检测中</span>
-                <span class="habit-chip" id="sens-bright">亮度：检测中</span>
-                <span class="habit-chip" id="sens-therm">热状态：检测中</span>
-                <span class="habit-chip">Force Touch：已就绪</span>
+                <span class="habit-chip" id="sens-lid">开合角 —</span>
+                <span class="habit-chip" id="sens-bright">亮度 —</span>
+                <span class="habit-chip" id="sens-therm">机身 —</span>
+                <span class="habit-chip">压感 就绪</span>
               </div>
             </div>
           </div>
 
-          <div class="group-label">蠕动爬行表情</div>
+          <div class="group-label">巡逻表情</div>
           <div class="group-card">
             <div class="row stacked">
-              <div class="row-label">
-                <small>选择参与边缘蠕动巡逻的表情（至少保留 1 项）</small>
-              </div>
               <div id="gif-grid" class="gif-grid"></div>
             </div>
           </div>
@@ -1055,30 +1288,24 @@
 
         <!-- PANE 3: Music & Scene -->
         <section id="pane-music" class="pane-section">
-          <div class="group-label">音乐联动</div>
+          <div class="group-label">音乐</div>
           <div class="group-card">
             <div class="row">
-              <div class="row-label">
-                <strong>启用音乐联动</strong>
-                <small>识别 Apple Music、Spotify、网易云音乐与 QQ 音乐并随节拍律动</small>
-              </div>
+              <div class="row-label"><strong>音乐联动</strong></div>
               <label class="switch"><input id="musicEnabled" type="checkbox" /><span class="slider-toggle"></span></label>
             </div>
             <div class="row">
               <div class="row-label">
-                <strong>系统音频实时驱动</strong>
-                <small>授权后按真实音频响度与鼓点逐帧调节动图速度</small>
+                <strong>实时音频节拍</strong>
+                <small>随音乐鼓点实时变速</small>
               </div>
               <div class="row-control">
-                <span id="audio-status" class="ax-badge">播放音乐时自动启用</span>
+                <span id="audio-status" class="ax-badge">待命</span>
                 <button id="btn-audio-priv" class="btn" type="button">音频权限</button>
               </div>
             </div>
             <div class="row">
-              <div class="row-label">
-                <strong>摇摆幅度</strong>
-                <small>随 BPM 左右律动的强度</small>
-              </div>
+              <div class="row-label"><strong>摇摆幅度</strong></div>
               <div class="slider-wrap">
                 <input id="musicGrooveIntensity" type="range" min="0" max="1.6" step="0.1" />
                 <span id="musicGrooveIntensity-val" class="val-badge">100%</span>
@@ -1089,77 +1316,63 @@
           <div class="group-label">听歌表情</div>
           <div class="group-card">
             <div class="row stacked">
-              <div class="row-label">
-                <strong>日常听歌 / 主歌</strong>
-                <small>柔和节拍下循环播放（至少保留 1 项）</small>
-              </div>
+              <div class="row-label"><strong>日常</strong></div>
               <div id="music-idle-grid" class="gif-grid cols-3"></div>
             </div>
             <div class="row stacked">
-              <div class="row-label">
-                <strong>高潮 / 副歌</strong>
-                <small>音量与能量升高时自动切入（至少保留 1 项）</small>
-              </div>
+              <div class="row-label"><strong>副歌</strong></div>
               <div id="music-hype-grid" class="gif-grid cols-3"></div>
             </div>
           </div>
 
-          <div class="group-label">场景与弹幕</div>
+          <div class="group-label">场景</div>
           <div class="group-card">
             <div class="row">
-              <div class="row-label">
-                <strong>跟随聚焦应用切换场景</strong>
-                <small>根据当前前台软件自动切换对应表情与台词</small>
-              </div>
+              <div class="row-label"><strong>跟随当前应用</strong></div>
               <label class="switch"><input id="appSceneSync" type="checkbox" /><span class="slider-toggle"></span></label>
             </div>
             <div class="row">
-              <div class="row-label">
-                <strong>Magpie 网关联动</strong>
-                <small>自动探测本机 Magpie 网关，同步 Agent 分身与模型状态</small>
-              </div>
+              <div class="row-label"><strong>Magpie 联动</strong></div>
               <label class="switch"><input id="magpieEnabled" type="checkbox" /><span class="slider-toggle"></span></label>
             </div>
             <div class="row">
-              <div class="row-label">
-                <strong>气泡弹幕提示</strong>
-                <small>切歌、代码提交、报错提醒与审批催促</small>
-              </div>
+              <div class="row-label"><strong>气泡提示</strong></div>
               <label class="switch"><input id="bubblesEnabled" type="checkbox" /><span class="slider-toggle"></span></label>
             </div>
           </div>
         </section>
 
-        <!-- PANE 4: LLM & Wine Notebook -->
+        <!-- PANE 4: Chat & Memory -->
         <section id="pane-notebook" class="pane-section">
-          <div class="group-label">万魔殿酒馆与图鉴</div>
+          <div class="group-label">酒馆与图鉴</div>
           <div class="group-card">
             <div class="row">
               <div class="row-label">
-                <strong>轮盘拼酒与 63 张表情图鉴</strong>
-                <small id="bar-summary-sub">和醺儿开启悬浮吧台轮盘拼酒，或在图鉴中查看全部收集与成就进度</small>
+                <strong>万魔殿酒馆</strong>
+                <small id="bar-summary-sub">轮盘拼酒与表情收藏</small>
               </div>
               <div class="row-control">
-                <button id="btn-open-roulette" class="btn primary" type="button">开启轮盘拼酒</button>
-                <button id="btn-open-gallery" class="btn" type="button">图鉴与成就</button>
+                <button id="btn-open-roulette" class="btn primary" type="button">轮盘拼酒</button>
+                <button id="btn-open-gallery" class="btn" type="button">表情图鉴</button>
               </div>
             </div>
           </div>
 
-          <div class="group-label">动态台词引擎</div>
+          <div class="group-label">对话</div>
           <div class="group-card">
             <div class="row">
               <div class="row-label">
-                <strong>启用 LLM 动态台词</strong>
-                <small>结合当前状态、醉酒度与小酒本记忆即兴接话，超时自动回退本地台词</small>
+                <strong>中屏特写</strong>
+                <small>聊天时居中放大显示</small>
               </div>
+              <label class="switch"><input id="chatSpotlight" type="checkbox" /><span class="slider-toggle"></span></label>
+            </div>
+            <div class="row">
+              <div class="row-label"><strong>智能对话</strong></div>
               <label class="switch"><input id="llmEnabled" type="checkbox" /><span class="slider-toggle"></span></label>
             </div>
             <div class="row">
-              <div class="row-label">
-                <strong>台词模型</strong>
-                <small>默认使用本机 Magpie 网关的轻量快速模型</small>
-              </div>
+              <div class="row-label"><strong>模型</strong></div>
               <div class="row-control">
                 <select id="llmModel">
                   <option value="auto/claude-haiku-5-5">auto/claude-haiku-5-5</option>
@@ -1168,89 +1381,87 @@
             </div>
             <div class="row stacked">
               <details class="advanced-box">
-                <summary>高级：自定义 OpenAI 兼容端点与密钥</summary>
+                <summary>自定义接口</summary>
                 <div class="adv-grid">
-                  <input id="llmBaseUrl" class="text-input" type="text" placeholder="Base URL（留空自动使用 http://127.0.0.1:3425）" />
-                  <input id="llmApiKey" class="text-input" type="password" placeholder="API Key（本机 Magpie 无需填写）" />
+                  <div class="adv-field">
+                    <label for="llmBaseUrl">接口地址</label>
+                    <input id="llmBaseUrl" class="text-input" type="text" placeholder="https://api.openai.com/v1" />
+                  </div>
+                  <div class="adv-field">
+                    <label for="llmApiKey">API 密钥</label>
+                    <input id="llmApiKey" class="text-input" type="password" placeholder="sk-..." />
+                  </div>
+                  <div class="adv-hint">留空使用默认接口，末尾 /v1 可省略</div>
                 </div>
               </details>
             </div>
             <div class="row stacked">
               <div class="btn-row">
-                <button id="btn-test-llm" class="btn primary" type="button">让醺儿随口说一句</button>
-                <span id="llm-cache-badge" class="ax-badge" style="display:none;">KV 缓存预热中</span>
+                <button id="btn-test-llm" class="btn primary" type="button">试说一句</button>
+                <span id="llm-cache-badge" class="ax-badge" style="display:none;"></span>
               </div>
               <div id="llm-preview" class="llm-preview"></div>
             </div>
           </div>
 
-          <div class="group-label">醺儿的小酒本</div>
+          <div class="group-label">小酒本</div>
           <div class="group-card">
             <div class="row stacked">
               <div class="stat-pills">
                 <div class="stat-pill"><strong id="mem-days">1</strong><span>相伴天数</span></div>
-                <div class="stat-pill"><strong id="mem-drinks">0</strong><span>共饮杯数</span></div>
+                <div class="stat-pill"><strong id="mem-drinks">0</strong><span>共饮</span></div>
                 <div class="stat-pill"><strong id="mem-lifewater">0</strong><span>生命之水</span></div>
-                <div class="stat-pill"><strong id="mem-pats">0</strong><span>摸头次数</span></div>
-                <div class="stat-pill"><strong id="mem-latenight">0</strong><span>熬夜连击</span></div>
+                <div class="stat-pill"><strong id="mem-pats">0</strong><span>摸头</span></div>
+                <div class="stat-pill"><strong id="mem-latenight">0</strong><span>熬夜</span></div>
               </div>
               <div id="mem-habits" class="chip-strip"></div>
               <div id="mem-profile-box" class="profile-box" style="display:none;">
-                <div class="profile-title">长期画像（自动蒸馏沉淀）</div>
+                <div class="profile-title">长期画像</div>
                 <div id="mem-profile-chips" class="profile-chips"></div>
               </div>
             </div>
             <div class="row stacked">
               <div class="note-compose">
-                <input id="note-input" class="text-input" type="text" maxlength="160" placeholder="告诉醺儿记住一件事（喜好、近况或约定…）" />
-                <button id="btn-add-note" class="btn primary" type="button">记入小酒本</button>
+                <input id="note-input" class="text-input" type="text" maxlength="160" placeholder="记下一件事…" />
+                <button id="btn-add-note" class="btn primary" type="button">添加</button>
               </div>
               <div id="note-list" class="note-list">
-                <div class="note-empty">小酒本目前为空，多和醺儿互动或记下一条嘱咐吧</div>
+                <div class="note-empty">还没有记录</div>
               </div>
               <div class="btn-row">
-                <button id="btn-reflect-mem" class="btn" type="button">写一条酒记</button>
-                <button id="btn-consolidate-mem" class="btn" type="button">整理小酒本</button>
+                <button id="btn-reflect-mem" class="btn" type="button">写酒记</button>
+                <button id="btn-consolidate-mem" class="btn" type="button">整理</button>
                 <button id="btn-refresh-mem" class="btn" type="button">刷新</button>
-                <button id="btn-clear-auto" class="btn destructive" type="button">清空自动记忆</button>
+                <button id="btn-clear-auto" class="btn destructive" type="button" style="margin-left:auto;">清空记忆</button>
               </div>
-              <div id="mem-maint-hint" class="mem-maint-hint">每日自动回收过期流水、过滤噪音并蒸馏长期画像</div>
+              <div id="mem-maint-hint" class="mem-maint-hint">每日自动整理</div>
             </div>
           </div>
         </section>
 
-        <!-- PANE 5: Hotkeys & System -->
+        <!-- PANE 5: System -->
         <section id="pane-system" class="pane-section">
-          <div class="group-label">全局快捷键</div>
+          <div class="group-label">快捷键</div>
           <div class="group-card">
             <div class="row">
-              <div class="row-label">
-                <strong>唤起快聊</strong>
-                <small>点击按钮后直接按下新组合键</small>
-              </div>
+              <div class="row-label"><strong>唤起对话</strong></div>
               <div class="row-control">
                 <button id="btn-chat-hotkey-rec" class="btn" type="button" style="min-width:132px;">Opt+Shift+Space</button>
-                <button id="btn-chat-hotkey-clear" class="btn" type="button" title="禁用快捷键">禁用</button>
+                <button id="btn-chat-hotkey-clear" class="btn" type="button" title="清除快捷键">清除</button>
               </div>
             </div>
             <div class="row">
-              <div class="row-label">
-                <strong>切回完工窗口</strong>
-                <small>后台任务完成或等待审批时快速跳回</small>
-              </div>
+              <div class="row-label"><strong>切回任务窗口</strong></div>
               <div class="row-control">
                 <button id="btn-jump-hotkey-rec" class="btn" type="button" style="min-width:132px;">Cmd+.</button>
-                <button id="btn-jump-hotkey-clear" class="btn" type="button" title="禁用快捷键">禁用</button>
+                <button id="btn-jump-hotkey-clear" class="btn" type="button" title="清除快捷键">清除</button>
               </div>
             </div>
             <div class="row">
-              <div class="row-label">
-                <strong>隐藏 / 显示梵醺儿</strong>
-                <small>一键隐身老板键（需含 ⌘ / ⌃ / ⌥ / ⇧ 修饰键）</small>
-              </div>
+              <div class="row-label"><strong>显示或隐藏</strong></div>
               <div class="row-control">
                 <button id="btn-hotkey-rec" class="btn" type="button" style="min-width:132px;">Cmd+Shift+.</button>
-                <button id="btn-hotkey-clear" class="btn" type="button" title="禁用快捷键">禁用</button>
+                <button id="btn-hotkey-clear" class="btn" type="button" title="清除快捷键">清除</button>
               </div>
             </div>
           </div>
@@ -1258,57 +1469,108 @@
           <div class="group-label">隐私与提醒</div>
           <div class="group-card">
             <div class="row">
-              <div class="row-label">
-                <strong>共享屏幕与录屏时自动隐身</strong>
-                <small>Zoom、飞书会议、腾讯会议与 OBS 画面中自动排除，仅本机可见</small>
-              </div>
+              <div class="row-label"><strong>共享屏幕时隐藏</strong></div>
               <label class="switch"><input id="hideFromScreenShare" type="checkbox" /><span class="slider-toggle"></span></label>
             </div>
             <div class="row">
               <div class="row-label">
                 <strong>本机状态提醒</strong>
-                <small>低电量插电提醒、网络状态变化与耳机连接问候</small>
+                <small>电量、网络与耳机</small>
               </div>
               <label class="switch"><input id="systemAlertsEnabled" type="checkbox" /><span class="slider-toggle"></span></label>
             </div>
             <div class="row">
-              <div class="row-label">
-                <strong>久坐蠕动提醒间隔</strong>
-                <small>连续专注达到该时长后沿边蠕动提醒休息</small>
-              </div>
+              <div class="row-label"><strong>久坐提醒</strong></div>
               <div class="slider-wrap">
                 <input id="sedentaryMinutes" type="range" min="15" max="120" step="5" />
                 <span id="sedentaryMinutes-val" class="val-badge">45 分钟</span>
               </div>
             </div>
             <div class="row">
-              <div class="row-label">
-                <strong>Agent 长思考蠕动阈值</strong>
-                <small>思考超过该秒数且 45 秒无键鼠操作时，沿边慢悠悠蠕动暖场</small>
-              </div>
+              <div class="row-label"><strong>长思考暖场</strong></div>
               <div class="slider-wrap">
                 <input id="longThinkingSeconds" type="range" min="10" max="180" step="5" />
                 <span id="longThinkingSeconds-val" class="val-badge">45 秒</span>
               </div>
             </div>
             <div class="row">
-              <div class="row-label">
-                <strong>登录时自动启动</strong>
-                <small>写入 macOS LaunchAgent，开机后自动启动</small>
-              </div>
+              <div class="row-label"><strong>登录时启动</strong></div>
               <label class="switch"><input id="launchAtLogin" type="checkbox" /><span class="slider-toggle"></span></label>
             </div>
           </div>
 
-          <div class="group-label">调试与维护</div>
+          <div class="group-label">快捷操作</div>
           <div class="group-card">
             <div class="row stacked">
               <div class="btn-row">
-                <button id="btn-open-receipt" class="btn" type="button">今日收工账单</button>
-                <button id="btn-test-wiggle" class="btn" type="button">预览防久坐蠕动</button>
-                <button id="btn-test-music" class="btn" type="button">预览音乐摇摆</button>
+                <button id="btn-open-receipt" class="btn" type="button">今日账单</button>
+                <button id="btn-test-wiggle" class="btn" type="button">预览蠕动</button>
+                <button id="btn-test-music" class="btn" type="button">预览听歌</button>
                 <button id="btn-test-drink" class="btn" type="button">倒一杯</button>
-                <button id="btn-reset" class="btn destructive" type="button" style="margin-left:auto;">恢复默认设置</button>
+                <button id="btn-reset" class="btn destructive" type="button" style="margin-left:auto;">恢复默认</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- PANE 6: About -->
+        <section id="pane-about" class="pane-section">
+          <div class="group-card">
+            <div class="about-hero">
+              <img src="/assets/logo.png" alt="Fan Soule" />
+              <div class="about-hero-meta">
+                <div class="about-hero-title">
+                  <span>梵·醺儿</span>
+                  <span id="about-version-pill" class="version-pill">v0.2.0</span>
+                </div>
+                <div class="about-hero-desc">Fan Soule · macOS 桌面陪伴</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="group-label">更新</div>
+          <div class="group-card">
+            <div class="row">
+              <div class="row-label"><strong>自动检查更新</strong></div>
+              <label class="switch"><input id="autoCheckUpdates" type="checkbox" /><span class="slider-toggle"></span></label>
+            </div>
+            <div class="row stacked">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;">
+                <div class="row-label">
+                  <strong id="update-status-title">尚未检查更新</strong>
+                  <small id="update-status-sub">点击下方按钮检查新版本</small>
+                </div>
+                <span id="update-status-badge" class="ax-badge">就绪</span>
+              </div>
+              <div id="update-progress-wrap" class="update-progress-wrap">
+                <div class="update-progress-track">
+                  <div id="update-progress-fill" class="update-progress-fill"></div>
+                </div>
+              </div>
+              <div id="update-notes-box" class="release-notes-box"></div>
+              <div class="btn-row">
+                <button id="btn-check-update" class="btn" type="button">检查更新</button>
+                <button id="btn-install-update" class="btn primary" type="button" style="display:none;">下载并安装</button>
+                <button id="btn-open-release" class="btn" type="button" style="display:none;">查看新版本</button>
+              </div>
+            </div>
+          </div>
+          <div class="group-footnote">更新不会影响现有设置与记忆。</div>
+
+          <div class="group-label">开源</div>
+          <div class="group-card">
+            <div class="row">
+              <div class="row-label">
+                <strong>GitHub 仓库</strong>
+                <small>github.com/wakaka6/fan-soule</small>
+              </div>
+              <div class="row-control">
+                <button id="btn-github-star" class="btn btn-star" type="button" title="给项目点 Star（已 Star 不会取消）">
+                  <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.2l2.1 4.25 4.7.68-3.4 3.32.8 4.68L10 13.9l-4.2 2.23.8-4.68-3.4-3.32 4.7-.68z"/></svg>
+                  <span id="btn-github-star-label">Star</span>
+                </button>
+                <button id="btn-github-issues" class="btn" type="button">反馈</button>
+                <button id="btn-github-releases" class="btn" type="button">版本记录</button>
               </div>
             </div>
           </div>
@@ -1363,12 +1625,15 @@
       try { window.webkit?.messageHandlers?.fanBridge?.postMessage(msg); } catch {}
     }
 
-    function flashSaved() {
+    function flashSaved(msg = "已保存") {
       const pill = $("save-pill");
       if (!pill) return;
+      pill.textContent = msg;
       pill.classList.add("show");
       clearTimeout(saveTimer);
-      saveTimer = setTimeout(() => pill.classList.remove("show"), 1500);
+      saveTimer = setTimeout(() => {
+        pill.classList.remove("show");
+      }, 1700);
     }
 
     async function patchSettings(patch) {
@@ -1437,6 +1702,7 @@
       $("musicGrooveIntensity-val").textContent = `${Math.round((current.musicGrooveIntensity ?? 1.0) * 100)}%`;
       $("appSceneSync").checked = current.appSceneSync !== false;
       $("magpieEnabled").checked = current.magpieEnabled !== false;
+      $("chatSpotlight").checked = current.chatSpotlight !== false;
       $("llmEnabled").checked = current.llmEnabled !== false;
       if (current.llmModel) {
         ensureModelOption(current.llmModel);
@@ -1455,6 +1721,9 @@
       $("longThinkingSeconds").value = current.longThinkingSeconds ?? 45;
       $("longThinkingSeconds-val").textContent = `${current.longThinkingSeconds ?? 45} 秒`;
       $("launchAtLogin").checked = Boolean(current.launchAtLogin);
+      if ($("autoCheckUpdates")) {
+        $("autoCheckUpdates").checked = current.autoCheckUpdates !== false;
+      }
 
       renderGifGrid();
     }
@@ -1479,6 +1748,7 @@
       patchSettings({ crawlIntervalSec: v });
     });
     $("dragEffects").addEventListener("change", (e) => patchSettings({ dragEffects: e.target.checked }));
+    $("autoCheckUpdates")?.addEventListener("change", (e) => patchSettings({ autoCheckUpdates: e.target.checked }));
     $("physicalSensorsEnabled").addEventListener("change", (e) => patchSettings({ physicalSensorsEnabled: e.target.checked }));
     $("musicEnabled").addEventListener("change", (e) => patchSettings({ musicEnabled: e.target.checked }));
     $("musicGrooveIntensity").addEventListener("input", (e) => {
@@ -1488,10 +1758,15 @@
     });
     $("appSceneSync").addEventListener("change", (e) => patchSettings({ appSceneSync: e.target.checked }));
     $("magpieEnabled").addEventListener("change", (e) => patchSettings({ magpieEnabled: e.target.checked }));
+    $("chatSpotlight").addEventListener("change", (e) => patchSettings({ chatSpotlight: e.target.checked }));
     $("llmEnabled").addEventListener("change", (e) => patchSettings({ llmEnabled: e.target.checked }));
     $("llmModel").addEventListener("change", (e) => patchSettings({ llmModel: e.target.value }));
-    $("llmBaseUrl").addEventListener("change", (e) => patchSettings({ llmBaseUrl: e.target.value.trim() }));
-    $("llmApiKey").addEventListener("change", (e) => patchSettings({ llmApiKey: e.target.value.trim() }));
+    $("llmBaseUrl").addEventListener("change", (e) => {
+      patchSettings({ llmBaseUrl: e.target.value.trim() }).then(() => loadLlmModels());
+    });
+    $("llmApiKey").addEventListener("change", (e) => {
+      patchSettings({ llmApiKey: e.target.value.trim() }).then(() => loadLlmModels());
+    });
 
     let recordingTarget = null;
     function renderBossHotkey(spec) {
@@ -1654,18 +1929,18 @@
       const thEl = $("sens-therm");
       if (lidEl) {
         lidEl.textContent = typeof snap.lidAngle === "number"
-          ? `开合角：${Math.round(snap.lidAngle)}°`
-          : "开合角：台式或无传感";
+          ? `开合角 ${Math.round(snap.lidAngle)}°`
+          : "开合角 —";
       }
       if (brEl) {
         brEl.textContent = typeof snap.brightness === "number"
-          ? `亮度：${Math.round(snap.brightness * 100)}%${snap.isDimAmbient ? " · 暗夜" : ""}`
-          : "亮度：外接显示";
+          ? `亮度 ${Math.round(snap.brightness * 100)}%`
+          : "亮度 —";
       }
       if (thEl) {
         const thZh = { nominal: "正常", fair: "微温", serious: "偏热", critical: "高温" }[snap.thermalState] || snap.thermalState;
-        const tStr = typeof snap.batteryTempC === "number" ? ` · ${snap.batteryTempC}°C` : "";
-        thEl.textContent = `机身：${thZh}${tStr}`;
+        const tStr = typeof snap.batteryTempC === "number" ? ` ${snap.batteryTempC}°C` : "";
+        thEl.textContent = `机身 ${thZh}${tStr}`;
       }
     };
 
@@ -1673,16 +1948,16 @@
       const el = $("audio-status");
       if (!el) return;
       if (st === "live") {
-        el.textContent = "实时音频驱动中";
+        el.textContent = "运行中";
         el.classList.add("ok");
       } else if (st === "ready") {
-        el.textContent = "已连接，等待音频";
+        el.textContent = "已连接";
         el.classList.add("ok");
       } else if (st === "denied") {
-        el.textContent = "未授系统音频权限";
+        el.textContent = "未授权";
         el.classList.remove("ok");
       } else {
-        el.textContent = "播放音乐时自动启用";
+        el.textContent = "待命";
         el.classList.remove("ok");
       }
     };
@@ -1811,13 +2086,13 @@
         const timeTxt = Number.isNaN(dt.getTime())
           ? nb.maintenance.lastGcDate || ""
           : `${dt.getMonth() + 1}/${dt.getDate()} ${String(dt.getHours()).padStart(2, "0")}:${String(dt.getMinutes()).padStart(2, "0")}`;
-        maintEl.textContent = `上次整理（${timeTxt}）：${nb.maintenance.lastSummary || "小酒本已整理"} · 每日自动回收`;
+        maintEl.textContent = `上次整理 ${timeTxt}`;
       }
 
       const listEl = $("note-list");
       const notes = Array.isArray(nb.notes) ? nb.notes.slice().reverse() : [];
       if (notes.length === 0) {
-        listEl.innerHTML = `<div class="note-empty">小酒本目前为空，多和醺儿互动或记下一条嘱咐吧</div>`;
+        listEl.innerHTML = `<div class="note-empty">还没有记录</div>`;
         return;
       }
       listEl.innerHTML = "";
@@ -1849,8 +2124,8 @@
       if (!el || !cs || !cs.calls) return;
       el.style.display = "inline-block";
       const pct = cs.lastHitRatePct ?? 0;
-      const lat = cs.lastLatencyMs ? `${(cs.lastLatencyMs / 1000).toFixed(2)}s` : "--";
-      el.textContent = `KV 命中 ${pct.toFixed(1)}% · ${lat} · ${cs.sessionTurns}/${cs.maxSessionTurns} 轮`;
+      const lat = cs.lastLatencyMs ? `${(cs.lastLatencyMs / 1000).toFixed(1)}s` : "";
+      el.textContent = lat ? `缓存命中 ${Math.round(pct)}% · ${lat}` : `缓存命中 ${Math.round(pct)}%`;
       el.classList.toggle("ok", pct >= 75);
     }
 
@@ -1909,13 +2184,13 @@
         }
       } finally {
         btn.disabled = false;
-        btn.textContent = "写一条酒记";
+        btn.textContent = "写酒记";
       }
     });
     $("btn-consolidate-mem").addEventListener("click", async () => {
       const btn = $("btn-consolidate-mem");
       btn.disabled = true;
-      btn.textContent = "正在整理…";
+      btn.textContent = "整理中…";
       try {
         const res = await fetch("/memory/consolidate", {
           method: "POST",
@@ -1928,7 +2203,7 @@
         if (data?.ok) flashSaved();
       } finally {
         btn.disabled = false;
-        btn.textContent = "整理小酒本";
+        btn.textContent = "整理";
       }
     });
     $("btn-clear-auto").addEventListener("click", async () => {
@@ -1971,7 +2246,7 @@
         box.classList.add("show", "err");
       } finally {
         btn.disabled = false;
-        btn.textContent = "让醺儿随口说一句";
+        btn.textContent = "试说一句";
       }
     });
 
@@ -2003,6 +2278,270 @@
       } catch {}
     }
 
+    const DEFAULT_REPO_URL = "https://github.com/wakaka6/fan-soule";
+    const DEFAULT_RELEASES_URL = `${DEFAULT_REPO_URL}/releases`;
+    const DEFAULT_ISSUES_URL = `${DEFAULT_REPO_URL}/issues`;
+    let updateState = null;
+    let updatePollTimer = null;
+
+    function openExternal(url) {
+      if (!url) return;
+      if (window.webkit?.messageHandlers?.fanBridge) {
+        postBridge({ type: "openExternalUrl", url });
+      } else {
+        window.open(url, "_blank", "noopener,noreferrer");
+      }
+    }
+
+    function formatBytes(bytes) {
+      if (!bytes || bytes <= 0) return "";
+      const mb = bytes / (1024 * 1024);
+      return mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.round(bytes / 1024)} KB`;
+    }
+
+    function renderUpdateState(u) {
+      if (!u) return;
+      updateState = u;
+      const verPill = $("about-version-pill");
+      const dot = $("nav-update-dot");
+      const titleEl = $("update-status-title");
+      const subEl = $("update-status-sub");
+      const badgeEl = $("update-status-badge");
+      const progWrap = $("update-progress-wrap");
+      const progFill = $("update-progress-fill");
+      const notesBox = $("update-notes-box");
+      const btnCheck = $("btn-check-update");
+      const btnInstall = $("btn-install-update");
+      const btnRelease = $("btn-open-release");
+
+      if (verPill && u.currentVersion) {
+        verPill.textContent = `v${u.currentVersion}`;
+      }
+      if (dot) {
+        dot.classList.toggle("show", Boolean(u.hasUpdate));
+      }
+
+      const busy = u.status === "checking" || u.status === "downloading" || u.status === "installing" || u.status === "restarting";
+      if (btnCheck) {
+        btnCheck.disabled = busy;
+        btnCheck.textContent = u.status === "checking" ? "正在检查…" : "检查更新";
+      }
+
+      badgeEl.className = "ax-badge";
+      if (u.status === "available") {
+        badgeEl.classList.add("warn");
+        badgeEl.textContent = `v${u.latestVersion}`;
+        titleEl.textContent = `发现新版本 v${u.latestVersion}`;
+        const sizeLabel = u.assetSize ? ` · ${formatBytes(u.assetSize)}` : "";
+        subEl.textContent = `当前 v${u.currentVersion}${sizeLabel}`;
+      } else if (u.status === "up_to_date") {
+        badgeEl.classList.add("ok");
+        badgeEl.textContent = "已是最新";
+        titleEl.textContent = `已是最新版本`;
+        subEl.textContent = u.checkedAt
+          ? `v${u.currentVersion} · 上次检查 ${new Date(u.checkedAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}`
+          : `v${u.currentVersion}`;
+      } else if (u.status === "checking") {
+        badgeEl.textContent = "检查中";
+        titleEl.textContent = "正在检查更新…";
+        subEl.textContent = `当前 v${u.currentVersion}`;
+      } else if (u.status === "downloading" || u.status === "installing" || u.status === "restarting") {
+        badgeEl.classList.add("warn");
+        badgeEl.textContent = u.status === "restarting" ? "重启中" : `${u.progress || 0}%`;
+        titleEl.textContent = u.message || "正在更新…";
+        subEl.textContent = u.status === "restarting" ? "即将重新启动" : "请勿关闭应用";
+      } else if (u.status === "error") {
+        badgeEl.classList.add("err");
+        badgeEl.textContent = "检查失败";
+        titleEl.textContent = "无法检查更新";
+        subEl.textContent = u.error || "请检查网络连接";
+      } else {
+        badgeEl.textContent = "就绪";
+        titleEl.textContent = `当前版本 v${u.currentVersion}`;
+        subEl.textContent = "可随时检查新版本";
+      }
+
+      const showProgress = u.status === "downloading" || u.status === "installing" || u.status === "restarting";
+      progWrap.classList.toggle("show", showProgress);
+      progFill.style.width = `${Math.min(100, Math.max(0, Number(u.progress || 0)))}%`;
+
+      if (u.hasUpdate && u.releaseNotes) {
+        notesBox.textContent = u.releaseNotes;
+        notesBox.classList.add("show");
+      } else {
+        notesBox.classList.remove("show");
+      }
+
+      const canAutoInstall = Boolean(u.hasUpdate && u.canSelfUpdate && u.assetName && u.assetName.toLowerCase().endsWith(".zip"));
+      btnInstall.style.display = canAutoInstall ? "" : "none";
+      btnInstall.disabled = busy;
+      btnRelease.style.display = (u.hasUpdate || u.status === "error") ? "" : "none";
+      btnRelease.textContent = canAutoInstall ? "查看详情" : "前往下载";
+
+      postBridge({
+        type: "updateState",
+        hasUpdate: Boolean(u.hasUpdate),
+        latestVersion: u.latestVersion || ""
+      });
+    }
+
+    async function loadUpdateStatus() {
+      try {
+        const res = await fetch("/update/status");
+        const data = await res.json();
+        if (data?.update) renderUpdateState(data.update);
+      } catch {}
+    }
+
+    async function triggerUpdateCheck() {
+      renderUpdateState({
+        ...(updateState || { currentVersion: "0.2.0" }),
+        status: "checking",
+        message: "正在检查更新…"
+      });
+      try {
+        const res = await fetch("/update/check", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ force: true })
+        });
+        const data = await res.json();
+        if (data?.update) renderUpdateState(data.update);
+      } catch (err) {
+        renderUpdateState({
+          ...(updateState || { currentVersion: "0.2.0" }),
+          status: "error",
+          error: `请求失败：${err}`
+        });
+      }
+    }
+
+    async function triggerUpdateInstall() {
+      if (updatePollTimer) clearInterval(updatePollTimer);
+      updatePollTimer = setInterval(() => { void loadUpdateStatus(); }, 350);
+      try {
+        const res = await fetch("/update/install", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({})
+        });
+        const data = await res.json();
+        if (data?.state) renderUpdateState(data.state);
+        if (data?.ok && data?.restarting) {
+          postBridge({ type: "restartForUpdate" });
+        }
+      } catch (err) {
+        renderUpdateState({
+          ...(updateState || { currentVersion: "0.2.0" }),
+          status: "error",
+          error: `安装失败：${err}`
+        });
+      } finally {
+        if (updatePollTimer) {
+          clearInterval(updatePollTimer);
+          updatePollTimer = null;
+        }
+      }
+    }
+
+    let githubStarred = false;
+    let githubStarBusy = false;
+
+    function renderGithubStarState(starred) {
+      githubStarred = Boolean(starred);
+      const sideBtn = $("btn-sidebar-star");
+      const aboutBtn = $("btn-github-star");
+      const aboutLabel = $("btn-github-star-label");
+      if (sideBtn) {
+        sideBtn.classList.toggle("starred", githubStarred);
+        sideBtn.title = githubStarred
+          ? "已 Star wakaka6/fan-soule（再次点击不会取消）"
+          : "给项目点 Star（已 Star 不会取消）";
+      }
+      if (aboutBtn) {
+        aboutBtn.classList.toggle("starred", githubStarred);
+        aboutBtn.title = githubStarred
+          ? "已 Star wakaka6/fan-soule（再次点击不会取消）"
+          : "给项目点 Star（已 Star 不会取消）";
+      }
+      if (aboutLabel) {
+        aboutLabel.textContent = githubStarred ? "已 Star" : "Star";
+      }
+    }
+
+    async function loadGithubStarStatus() {
+      const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 4000) : null;
+      try {
+        const res = await fetch("/github/star", ctrl ? { signal: ctrl.signal } : undefined);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data?.ok) {
+          renderGithubStarState(Boolean(data.starred));
+        }
+      } catch {
+        // Silent no-op: never surface errors or disturb Settings UX
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+
+    async function triggerGithubStar() {
+      if (githubStarBusy) return;
+      // Never unstar if already starred!
+      if (githubStarred) {
+        flashSaved("已 Star");
+        return;
+      }
+      githubStarBusy = true;
+      const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 5500) : null;
+      try {
+        const res = await fetch("/github/star", {
+          method: "POST",
+          ...(ctrl ? { signal: ctrl.signal } : {})
+        });
+        const data = res.ok ? await res.json() : null;
+        if (data?.ok && data?.starred) {
+          renderGithubStarState(true);
+          flashSaved("已 Star");
+        } else {
+          openExternal(data?.fallbackUrl || updateState?.repoUrl || DEFAULT_REPO_URL);
+        }
+      } catch {
+        openExternal(updateState?.repoUrl || DEFAULT_REPO_URL);
+      } finally {
+        if (timer) clearTimeout(timer);
+        githubStarBusy = false;
+      }
+    }
+
+    $("btn-check-update")?.addEventListener("click", () => { void triggerUpdateCheck(); });
+    $("btn-install-update")?.addEventListener("click", () => { void triggerUpdateInstall(); });
+    $("btn-open-release")?.addEventListener("click", () => {
+      openExternal(updateState?.releaseUrl || DEFAULT_RELEASES_URL);
+    });
+    $("btn-sidebar-repo")?.addEventListener("click", () => {
+      openExternal(updateState?.repoUrl || DEFAULT_REPO_URL);
+    });
+    $("btn-sidebar-star")?.addEventListener("click", () => {
+      void triggerGithubStar();
+    });
+    $("btn-github-star")?.addEventListener("click", () => {
+      void triggerGithubStar();
+    });
+    $("btn-github-issues")?.addEventListener("click", () => {
+      openExternal(updateState?.issuesUrl || DEFAULT_ISSUES_URL);
+    });
+    $("btn-github-releases")?.addEventListener("click", () => {
+      openExternal(updateState?.releasesUrl || DEFAULT_RELEASES_URL);
+    });
+
+    window.__fanOpenSettingsTab = (paneKey, autoCheck) => {
+      if (paneKey) selectPane(paneKey);
+      if (autoCheck) void triggerUpdateCheck();
+    };
+
     (async () => {
       const res = await fetch("/settings");
       const data = await res.json();
@@ -2011,7 +2550,15 @@
       musicIdleChoices = data.musicIdleChoices || [];
       musicHypeChoices = data.musicHypeChoices || [];
       bindForm();
-      await Promise.all([loadLlmModels(), loadNotebook(), loadBarSummary()]);
+      await Promise.all([loadLlmModels(), loadNotebook(), loadBarSummary(), loadUpdateStatus()]);
+      void loadGithubStarStatus();
+
+      const params = new URLSearchParams(location.search);
+      const initPane = params.get("pane");
+      if (initPane) selectPane(initPane);
+      if (params.get("checkUpdate") === "1") {
+        void triggerUpdateCheck();
+      }
     })();
   </script>
 </body>

@@ -52,6 +52,12 @@ import {
   type RouletteMatchState
 } from "./bar.ts";
 import {
+  AppUpdater,
+  GITHUB_REPO,
+  GITHUB_REPO_URL,
+  type UpdateState
+} from "./updater.ts";
+import {
   chatWithTools,
   consolidateMemoryNotebook,
   fetchAvailableLlmModels,
@@ -106,6 +112,7 @@ export interface UserSettings {
   llmModel: string;
   llmBaseUrl: string;
   llmApiKey: string;
+  chatSpotlight: boolean;
   bubblesEnabled: boolean;
   hideFromScreenShare: boolean;
   systemAlertsEnabled: boolean;
@@ -116,11 +123,12 @@ export interface UserSettings {
   sedentaryMinutes: number;
   longThinkingSeconds: number;
   launchAtLogin: boolean;
+  autoCheckUpdates: boolean;
 }
 
 const VALID_WIGGLE_GIFS = new Set(["fan_57.gif", "fan_58.gif", "fan_51.gif", "fan_00.gif"]);
-const VALID_MUSIC_IDLE_GIFS = new Set(["fan_26.gif", "fan_38.gif", "fan_35.gif", "fan_33.gif", "fan_39.gif", "fan_46.gif"]);
-const VALID_MUSIC_HYPE_GIFS = new Set(["fan_28.gif", "fan_50.gif", "fan_48.gif", "fan_26.gif", "fan_34.gif", "fan_01.gif"]);
+const VALID_MUSIC_IDLE_GIFS = new Set(["fan_26.gif", "fan_38.gif", "fan_29.gif", "fan_35.gif", "fan_33.gif", "fan_39.gif", "fan_46.gif"]);
+const VALID_MUSIC_HYPE_GIFS = new Set(["fan_28.gif", "fan_29.gif", "fan_50.gif", "fan_48.gif", "fan_26.gif", "fan_34.gif", "fan_01.gif"]);
 
 const DEFAULT_SETTINGS: UserSettings = {
   anchorMode: "focused",
@@ -136,14 +144,15 @@ const DEFAULT_SETTINGS: UserSettings = {
   dragEffects: true,
   musicEnabled: true,
   musicGrooveIntensity: 1.0,
-  musicIdleGifs: ["fan_26.gif", "fan_38.gif"],
-  musicHypeGifs: ["fan_26.gif", "fan_28.gif", "fan_50.gif", "fan_48.gif"],
+  musicIdleGifs: ["fan_26.gif", "fan_38.gif", "fan_29.gif"],
+  musicHypeGifs: ["fan_26.gif", "fan_28.gif", "fan_29.gif", "fan_50.gif", "fan_48.gif"],
   appSceneSync: true,
   magpieEnabled: true,
   llmEnabled: true,
   llmModel: "auto/claude-haiku-5-5",
   llmBaseUrl: "",
   llmApiKey: "",
+  chatSpotlight: true,
   bubblesEnabled: true,
   hideFromScreenShare: true,
   systemAlertsEnabled: true,
@@ -153,7 +162,8 @@ const DEFAULT_SETTINGS: UserSettings = {
   jumpHotkey: "Cmd+.",
   sedentaryMinutes: Number(config.sedentaryMinutes || 45),
   longThinkingSeconds: Number(config.longThinkingSeconds || 45),
-  launchAtLogin: false
+  launchAtLogin: false,
+  autoCheckUpdates: true
 };
 
 function isLaunchAgentInstalled(): boolean {
@@ -254,6 +264,8 @@ function saveUserSettings(patch: Partial<UserSettings>): UserSettings {
   next.llmModel = String(next.llmModel ?? DEFAULT_SETTINGS.llmModel).trim() || DEFAULT_SETTINGS.llmModel;
   next.llmBaseUrl = String(next.llmBaseUrl ?? "").trim();
   next.llmApiKey = String(next.llmApiKey ?? "").trim();
+  next.chatSpotlight = next.chatSpotlight !== false;
+  next.autoCheckUpdates = next.autoCheckUpdates !== false;
   next.bossHotkey = typeof next.bossHotkey === "string"
     ? next.bossHotkey.trim().slice(0, 40)
     : DEFAULT_SETTINGS.bossHotkey;
@@ -285,6 +297,25 @@ function saveUserSettings(patch: Partial<UserSettings>): UserSettings {
 }
 
 let userSettings: UserSettings = loadUserSettings();
+const appUpdater = new AppUpdater(ROOT);
+let notifiedUpdateVersion: string | null = null;
+
+async function runBackgroundUpdateCheck(force = false): Promise<UpdateState> {
+  const st = await appUpdater.checkForUpdates({ force });
+  broadcastSnapshot();
+  if (st.hasUpdate && st.latestVersion && st.latestVersion !== notifiedUpdateVersion) {
+    notifiedUpdateVersion = st.latestVersion;
+    if (userSettings.bubblesEnabled) {
+      broadcast({
+        type: "bubble",
+        text: `发现新版本 v${st.latestVersion} 啦～点菜单栏「检查更新」就能升级哦♪`,
+        tone: "normal",
+        durationMs: 6500
+      });
+    }
+  }
+  return st;
+}
 
 interface AgentRecord {
   id: string;
@@ -365,6 +396,12 @@ interface PetSnapshot {
   };
   system: SystemHealthSnapshot;
   jumpTarget: JumpTarget | null;
+  update: {
+    currentVersion: string;
+    latestVersion: string | null;
+    hasUpdate: boolean;
+    status: string;
+  };
   settings: UserSettings;
 }
 
@@ -1426,6 +1463,15 @@ function buildSnapshot(): PetSnapshot {
     timer: buildTimerSnapshot(),
     system: sysHealth,
     jumpTarget: getActiveJumpTarget(),
+    update: (() => {
+      const u = appUpdater.getState();
+      return {
+        currentVersion: u.currentVersion,
+        latestVersion: u.latestVersion,
+        hasUpdate: u.hasUpdate,
+        status: u.status
+      };
+    })(),
     settings: userSettings
   };
 }
@@ -3309,6 +3355,19 @@ setInterval(() => {
   void syncMagpieStatusAndQuota();
 }, 45000);
 
+// Auto-check GitHub releases shortly after launch and every 12 hours
+setTimeout(() => {
+  if (userSettings.autoCheckUpdates) {
+    void runBackgroundUpdateCheck(false);
+  }
+}, 15000);
+
+setInterval(() => {
+  if (userSettings.autoCheckUpdates) {
+    void runBackgroundUpdateCheck(true);
+  }
+}, 12 * 60 * 60 * 1000);
+
 // Periodically vary idle/music/scene base expression every 22s (only within seamless Live2D loops, never during sequences!)
 setInterval(() => {
   if (!wiggleActive && !overrideMood && !seqTimer && (currentMood.startsWith("idle_") || currentMood.startsWith("music_") || currentMood.startsWith("scene_"))) {
@@ -3344,6 +3403,128 @@ function serveFile(filePath: string): Response {
       "Cache-Control": resolved.includes("/gifs/") ? "public, max-age=86400" : "no-cache"
     }
   });
+}
+
+const GH_CANDIDATE_BINS = [
+  "/opt/homebrew/bin/gh",
+  "/usr/local/bin/gh",
+  "/usr/bin/gh"
+];
+
+let cachedGhBin: string | null | undefined = undefined;
+let cachedStarStatus: { at: number; available: boolean; starred: boolean } | null = null;
+
+function findGhBinary(): string | null {
+  if (cachedGhBin !== undefined) return cachedGhBin;
+  for (const p of GH_CANDIDATE_BINS) {
+    try {
+      if (fs.existsSync(p)) {
+        cachedGhBin = p;
+        return p;
+      }
+    } catch {
+      // ignore
+    }
+  }
+  const which = Bun.which("gh");
+  cachedGhBin = which || null;
+  return cachedGhBin;
+}
+
+function hasGhAuthConfig(): boolean {
+  try {
+    const cfgDir = process.env.GH_CONFIG_DIR || path.join(os.homedir(), ".config", "gh");
+    const hostsPath = path.join(cfgDir, "hosts.yml");
+    if (!fs.existsSync(hostsPath)) return false;
+    const raw = fs.readFileSync(hostsPath, "utf8");
+    return raw.includes("github.com");
+  } catch {
+    return false;
+  }
+}
+
+async function runGhCommand(args: string[], timeoutMs = 4500): Promise<{ ok: boolean; code: number; stdout: string; stderr: string }> {
+  const bin = findGhBinary();
+  if (!bin || !hasGhAuthConfig()) return { ok: false, code: -1, stdout: "", stderr: "" };
+  try {
+    const proc = Bun.spawn([bin, ...args], {
+      stdout: "pipe",
+      stderr: "pipe",
+      env: {
+        ...process.env,
+        GH_PROMPT_DISABLED: "1",
+        GH_NO_UPDATE_NOTIFIER: "1",
+        NO_COLOR: "1"
+      }
+    });
+    const timer = setTimeout(() => {
+      try { proc.kill(); } catch {}
+    }, timeoutMs);
+    const [stdout, stderr, code] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited
+    ]);
+    clearTimeout(timer);
+    return { ok: code === 0, code, stdout: stdout.trim(), stderr: stderr.trim() };
+  } catch {
+    return { ok: false, code: -1, stdout: "", stderr: "" };
+  }
+}
+
+async function getGithubStarStatus(force = false): Promise<{ available: boolean; starred: boolean }> {
+  const now = Date.now();
+  if (!force && cachedStarStatus && now - cachedStarStatus.at < 120_000) {
+    return { available: cachedStarStatus.available, starred: cachedStarStatus.starred };
+  }
+  if (!findGhBinary() || !hasGhAuthConfig()) {
+    cachedStarStatus = { at: now, available: false, starred: false };
+    return { available: false, starred: false };
+  }
+  const res = await runGhCommand(["api", "-X", "GET", `user/starred/${GITHUB_REPO}`], 3500);
+  if (res.ok) {
+    cachedStarStatus = { at: now, available: true, starred: true };
+    return { available: true, starred: true };
+  }
+  if (/404|Not Found/i.test(res.stderr) || /404|Not Found/i.test(res.stdout)) {
+    cachedStarStatus = { at: now, available: true, starred: false };
+    return { available: true, starred: false };
+  }
+  cachedStarStatus = { at: now, available: false, starred: false };
+  return { available: false, starred: false };
+}
+
+async function starGithubRepoIdempotent(): Promise<{
+  ok: boolean;
+  starred: boolean;
+  alreadyStarred: boolean;
+  fallbackUrl?: string;
+}> {
+  try {
+    // 1. Check current status first so already-starred repos are NEVER toggled or unstarred
+    const status = await getGithubStarStatus(true);
+    if (status.available && status.starred) {
+      return { ok: true, starred: true, alreadyStarred: true };
+    }
+    if (!status.available) {
+      return { ok: false, starred: false, alreadyStarred: false, fallbackUrl: GITHUB_REPO_URL };
+    }
+
+    // 2. GitHub REST PUT /user/starred/{owner}/{repo} is strictly idempotent (adds star, never unstars)
+    const put = await runGhCommand(["api", "-X", "PUT", `user/starred/${GITHUB_REPO}`], 5000);
+    if (put.ok) {
+      cachedStarStatus = { at: Date.now(), available: true, starred: true };
+      return { ok: true, starred: true, alreadyStarred: false };
+    }
+  } catch {
+    // Silently fall back to browser without ever throwing or logging noisy errors
+  }
+  return {
+    ok: false,
+    starred: false,
+    alreadyStarred: false,
+    fallbackUrl: GITHUB_REPO_URL
+  };
 }
 
 const server = Bun.serve({
@@ -3409,14 +3590,16 @@ const server = Bun.serve({
         musicIdleChoices: [
           { gif: "fan_26.gif", name: "闭眼开心点头（推荐）" },
           { gif: "fan_38.gif", name: "闭眼弯笑享受（推荐）" },
+          { gif: "fan_29.gif", name: "举双手欢呼跃起（推荐）" },
           { gif: "fan_35.gif", name: "半眯眼微醺陶醉" },
           { gif: "fan_33.gif", name: "清醒微笑轻晃" },
           { gif: "fan_39.gif", name: "闭眼轻叹（慢歌）" },
           { gif: "fan_46.gif", name: "迷糊微脸红（抒情）" }
         ],
         musicHypeChoices: [
-          { gif: "fan_26.gif", name: "闭眼开心点头（必选·衔接锚点）" },
+          { gif: "fan_26.gif", name: "闭眼开心点头（衔接锚点）" },
           { gif: "fan_28.gif", name: "张嘴兴奋跟唱（推荐）" },
+          { gif: "fan_29.gif", name: "举双手欢呼跃起（推荐）" },
           { gif: "fan_50.gif", name: "双拳左右打 Call（推荐）" },
           { gif: "fan_48.gif", name: "笑眼元气大笑（推荐）" },
           { gif: "fan_34.gif", name: "明亮睁眼元气" },
@@ -3435,6 +3618,69 @@ const server = Bun.serve({
         return Response.json({ ok: true, settings: updated });
       } catch (err) {
         return Response.json({ ok: false, error: String(err) }, { status: 400 });
+      }
+    }
+
+    if (url.pathname === "/update/status" && req.method === "GET") {
+      return Response.json({ ok: true, update: appUpdater.getState() });
+    }
+
+    if (url.pathname === "/update/check" && req.method === "POST") {
+      let force = true;
+      try {
+        const body = await req.json();
+        if (typeof body?.force === "boolean") force = body.force;
+      } catch {
+        // empty body defaults to force=true
+      }
+      const state = await runBackgroundUpdateCheck(force);
+      return Response.json({ ok: state.status !== "error", update: state, error: state.error });
+    }
+
+    if (url.pathname === "/update/install" && req.method === "POST") {
+      const result = await appUpdater.downloadAndInstall();
+      broadcastSnapshot();
+      return Response.json(result, { status: result.ok ? 200 : 400 });
+    }
+
+    if (url.pathname === "/github/star" && req.method === "GET") {
+      try {
+        const status = await getGithubStarStatus(false);
+        return Response.json({
+          ok: true,
+          repo: GITHUB_REPO,
+          repoUrl: GITHUB_REPO_URL,
+          available: status.available,
+          starred: status.starred
+        });
+      } catch {
+        return Response.json({
+          ok: true,
+          repo: GITHUB_REPO,
+          repoUrl: GITHUB_REPO_URL,
+          available: false,
+          starred: false
+        });
+      }
+    }
+
+    if (url.pathname === "/github/star" && req.method === "POST") {
+      try {
+        const result = await starGithubRepoIdempotent();
+        return Response.json({
+          ...result,
+          repo: GITHUB_REPO,
+          repoUrl: GITHUB_REPO_URL
+        });
+      } catch {
+        return Response.json({
+          ok: false,
+          starred: false,
+          alreadyStarred: false,
+          fallbackUrl: GITHUB_REPO_URL,
+          repo: GITHUB_REPO,
+          repoUrl: GITHUB_REPO_URL
+        });
       }
     }
 

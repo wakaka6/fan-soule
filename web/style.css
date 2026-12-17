@@ -291,46 +291,59 @@ body.mode-edge_right #music-pill {
   transition: opacity 0.24s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* Keep #pet-overlays out of horizontal flex flow in non-sidewall modes so
+   appearing bubbles / music pills / jump pills NEVER push #main-pet off-screen! */
+body:not(.mode-fullscreen_side_peek):not(.mode-edge_right) #pet-overlays {
+  position: absolute;
+  bottom: 100%;
+  right: 0;
+  left: auto;
+  width: max-content;
+  max-width: var(--overlay-max-w, min(264px, calc(100vw - 24px)));
+  align-items: flex-end;
+  justify-content: flex-end;
+  z-index: 6;
+}
+
+body:not(.mode-fullscreen_side_peek):not(.mode-edge_right) #main-pet-wrap.hud-right #pet-overlays {
+  left: 0;
+  right: auto;
+  align-items: flex-start;
+}
+
 /* Adaptive side-docked overlays when vertical headroom is tight (window near menu bar / stacked pills):
-   places speech bubble & chat input neatly BESIDE Fan Xun'er so NOTHING EVER clips off the top! */
-body.overlays-beside:not(.mode-fullscreen_side_peek):not(.mode-edge_right) #main-pet-wrap {
-  flex-direction: row;
-  align-items: flex-end;
-}
-
-body.overlays-beside:not(.mode-fullscreen_side_peek):not(.mode-edge_right) #main-pet-wrap.hud-right {
-  flex-direction: row-reverse;
-  align-items: flex-end;
-}
-
+   places speech bubble & chat input neatly BESIDE Fan Xun'er without ever shifting her X anchor! */
 body.overlays-beside:not(.mode-fullscreen_side_peek):not(.mode-edge_right) #pet-overlays {
+  bottom: 0;
+  right: calc(100% - 8px);
+  left: auto;
   align-items: flex-end;
   justify-content: flex-end;
   padding-bottom: 12px;
-  margin-right: -8px;
+  max-width: var(--overlay-beside-max-w, min(248px, calc(100vw - 196px)));
 }
 
 body.overlays-beside:not(.mode-fullscreen_side_peek):not(.mode-edge_right) #main-pet-wrap.hud-right #pet-overlays {
+  left: calc(100% - 8px);
+  right: auto;
   align-items: flex-start;
-  margin-right: 0;
-  margin-left: -8px;
 }
 
 body.overlays-beside:not(.mode-fullscreen_side_peek):not(.mode-edge_right) #bubble {
   margin: 0 0 6px 0;
-  max-width: min(248px, calc(100vw - 196px));
+  max-width: var(--overlay-beside-max-w, min(248px, calc(100vw - 196px)));
 }
 
 body.overlays-beside:not(.mode-fullscreen_side_peek):not(.mode-edge_right) #chat-bar {
   margin: 0 0 6px 0;
-  width: min(238px, calc(100vw - 196px));
+  width: min(238px, var(--overlay-beside-max-w, calc(100vw - 196px)));
 }
 
 body.overlays-beside:not(.mode-fullscreen_side_peek):not(.mode-edge_right) #music-pill,
 body.overlays-beside:not(.mode-fullscreen_side_peek):not(.mode-edge_right) #timer-pill,
 body.overlays-beside:not(.mode-fullscreen_side_peek):not(.mode-edge_right) #jump-pill {
   margin: 0 0 4px 0;
-  max-width: min(230px, calc(100vw - 196px));
+  max-width: var(--overlay-beside-max-w, min(230px, calc(100vw - 196px)));
 }
 
 body.mode-fullscreen_side_peek.is-tucked #music-pill,
@@ -875,10 +888,6 @@ body.show-hud #hud {
 }
 
 /* Flip HUD & bubble side when patrolling near left edge of Kitty bar */
-#main-pet-wrap.hud-right {
-  align-items: flex-start;
-}
-
 #main-pet-wrap.hud-right #pet-overlays {
   align-items: flex-start;
 }
@@ -2067,4 +2076,234 @@ body.show-hud #main-pet-wrap.hud-right #hud {
   font-size: 11.5px;
   color: #fff0f7;
   text-align: center;
+}
+
+/* ===========================
+   Center-Screen Full-Body Chat Spotlight (opt-in, off by default)
+   =========================== */
+#chat-spotlight {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 16px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.16s ease;
+  z-index: 40;
+}
+
+#chat-spotlight.hidden {
+  display: none !important;
+}
+
+#chat-spotlight.spotlight-ready {
+  opacity: 1;
+}
+
+#spotlight-bubble {
+  max-width: 400px;
+  min-width: 140px;
+  padding: 10px 16px;
+  border-radius: 16px;
+  background: rgba(252, 252, 254, 0.88);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 0.5px solid rgba(0, 0, 0, 0.12);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.08);
+  color: rgba(0, 0, 0, 0.86);
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.5;
+  text-align: center;
+  pointer-events: auto;
+  transform: translateY(10px) scale(0.92);
+  opacity: 0;
+  transition: transform 0.28s cubic-bezier(0.22, 1.25, 0.36, 1) 0.05s, opacity 0.22s ease 0.05s;
+}
+
+#chat-spotlight.spotlight-ready #spotlight-bubble {
+  transform: translateY(0) scale(1);
+  opacity: 1;
+}
+
+#spotlight-bubble.thinking {
+  color: rgba(0, 0, 0, 0.52);
+}
+
+#spotlight-hero {
+  position: relative;
+  width: 288px;
+  height: 288px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+  cursor: pointer;
+  transform: scale(0.32) translateY(58px);
+  opacity: 0;
+  transition: transform 0.36s cubic-bezier(0.22, 1.36, 0.36, 1), opacity 0.2s ease;
+}
+
+#chat-spotlight.spotlight-ready #spotlight-hero {
+  transform: scale(1) translateY(0);
+  opacity: 1;
+}
+
+#spotlight-hero.pop-bounce {
+  animation: spotlightPopBounce 0.34s cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+
+@keyframes spotlightPopBounce {
+  0% { transform: scale(1); }
+  38% { transform: scale(1.08, 0.94) translateY(-6px); }
+  72% { transform: scale(0.97, 1.03) translateY(2px); }
+  100% { transform: scale(1); }
+}
+
+#spotlight-glow {
+  position: absolute;
+  inset: 22px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 160, 205, 0.28) 0%, rgba(180, 150, 255, 0.12) 48%, transparent 72%);
+  filter: blur(16px);
+  pointer-events: none;
+}
+
+#spotlight-sprite {
+  position: relative;
+  width: 284px;
+  height: 284px;
+  object-fit: contain;
+  filter: drop-shadow(0 18px 34px rgba(0, 0, 0, 0.32));
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+#spotlight-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(410px, calc(100vw - 44px));
+  padding: 6px 8px 6px 14px;
+  border-radius: 14px;
+  background: rgba(252, 252, 254, 0.90);
+  backdrop-filter: blur(26px) saturate(180%);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+  border: 0.5px solid rgba(0, 0, 0, 0.14);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.08);
+  pointer-events: auto;
+  transform: translateY(16px) scale(0.94);
+  opacity: 0;
+  transition: transform 0.28s cubic-bezier(0.22, 1.2, 0.36, 1) 0.06s, opacity 0.22s ease 0.06s;
+}
+
+#chat-spotlight.spotlight-ready #spotlight-form {
+  transform: translateY(0) scale(1);
+  opacity: 1;
+}
+
+#spotlight-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: rgba(0, 0, 0, 0.88);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+  font-size: 13.5px;
+  line-height: 1.4;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+#spotlight-input::placeholder {
+  color: rgba(0, 0, 0, 0.38);
+}
+
+#btn-spotlight-send {
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 8px;
+  background: #007aff;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.12s ease, opacity 0.12s ease;
+}
+
+#btn-spotlight-send:hover:not(:disabled) {
+  background: #0066d6;
+}
+
+#btn-spotlight-send:disabled {
+  opacity: 0.45;
+}
+
+#btn-spotlight-close {
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.06);
+  color: rgba(0, 0, 0, 0.52);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+#btn-spotlight-close:hover {
+  background: rgba(0, 0, 0, 0.11);
+  color: rgba(0, 0, 0, 0.85);
+}
+
+@media (prefers-color-scheme: dark) {
+  #spotlight-bubble {
+    background: rgba(34, 34, 38, 0.86);
+    border-color: rgba(255, 255, 255, 0.14);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48), inset 0 0.5px 0 rgba(255, 255, 255, 0.12);
+    color: rgba(255, 255, 255, 0.92);
+  }
+  #spotlight-bubble.thinking {
+    color: rgba(255, 255, 255, 0.58);
+  }
+  #spotlight-form {
+    background: rgba(34, 34, 38, 0.88);
+    border-color: rgba(255, 255, 255, 0.15);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.52), inset 0 0.5px 0 rgba(255, 255, 255, 0.12);
+  }
+  #spotlight-input {
+    color: rgba(255, 255, 255, 0.92);
+  }
+  #spotlight-input::placeholder {
+    color: rgba(255, 255, 255, 0.38);
+  }
+  #btn-spotlight-send {
+    background: #0a84ff;
+  }
+  #btn-spotlight-send:hover:not(:disabled) {
+    background: #2994ff;
+  }
+  #btn-spotlight-close {
+    background: rgba(255, 255, 255, 0.09);
+    color: rgba(255, 255, 255, 0.62);
+  }
+  #btn-spotlight-close:hover {
+    background: rgba(255, 255, 255, 0.16);
+    color: #ffffff;
+  }
 }

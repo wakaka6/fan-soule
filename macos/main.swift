@@ -879,6 +879,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
     var isAutoHiddenForFullscreen = false
     var isWiggleMode = false
     var isBarMode = false
+    var isChatSpotlightMode = false
     var isInFullscreen = false
     var isDragging = false
     var dragStartedFree = false
@@ -886,6 +887,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
     var dragStartMouse: NSPoint = .zero
     var dragStartOrigin: NSPoint = .zero
     var dragLiftOffsetFromMouse: NSPoint = .zero
+    var dragGrabOffsetFromRight: CGFloat = 105
+    var dragGrabOffsetFromBottom: CGFloat = 78
+    var dragPetWidth: CGFloat = 200
+    var dragRightWallRect: CGRect? = nil
+    var dragSmoothVx: CGFloat = 0
+    var dragSmoothVy: CGFloat = 0
+    var lastDragSlideSent: CGFloat = .nan
+    var animTickCount: Int = 0
     var lastDragMouse: NSPoint = .zero
     var lastDragTime: TimeInterval = 0
     var dragOriginMode: String = ""
@@ -894,6 +903,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
     var tempFreeWindowId: Int = 0
     var pinnedScreenID: CGDirectDisplayID? = nil
     var barScreenID: CGDirectDisplayID? = nil
+    var chatSpotlightScreenID: CGDirectDisplayID? = nil
+    var chatSpotlightOpenedAt: TimeInterval = 0
 
     var hitRects: [HitRect] = []
     var lastEffectiveMode: String = "focused_bar"
@@ -940,6 +951,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
     var scaleItems: [CGFloat: NSMenuItem] = [:]
     var toggleHideItem: NSMenuItem?
     var stealthItem: NSMenuItem?
+    var updateMenuItem: NSMenuItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Single-instance guard: terminate any existing duplicate FanSoule instance
@@ -984,7 +996,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
 
         // Force Touch trackpad pressure monitor (zero extra permissions; triggers live squish + deep-press pancake!)
         pressureMonitor = NSEvent.addLocalMonitorForEvents(matching: [.pressure, .leftMouseUp]) { [weak self] event in
-            guard let self = self, self.physicalSensorsEnabled, !self.isBarMode, !self.isDragging else {
+            guard let self = self, self.physicalSensorsEnabled, !self.isBarMode, !self.isChatSpotlightMode, !self.isDragging else {
                 return event
             }
             if event.type == .leftMouseUp {
@@ -1068,6 +1080,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
         env["FAN_SOULE_RESOURCES_DIR"] = resURL.path
         env["FAN_SOULE_DATA_DIR"] = appSupport.path
         env["FAN_SOULE_APP_PATH"] = Bundle.main.bundlePath
+        if let shortVer = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String, !shortVer.isEmpty {
+            env["FAN_SOULE_APP_VERSION"] = shortVer
+        }
         if let port = daemonURL.port {
             env["FAN_SOULE_PORT"] = String(port)
         }
@@ -1442,6 +1457,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
 
     func closeQuickChat(restoreFocus: Bool) {
         panel.allowKeyInput = false
+        if isChatSpotlightMode {
+            isChatSpotlightMode = false
+            chatSpotlightScreenID = nil
+            updatePanelLevel()
+            updateWindowPosition(force: true)
+        }
         if restoreFocus, let prev = chatPrevApp, !prev.isTerminated {
             if let url = prev.bundleURL {
                 let cfg = NSWorkspace.OpenConfiguration()
@@ -1738,6 +1759,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
         settingsItem.image = sfSymbol("gearshape")
         menu.addItem(settingsItem)
 
+        let checkUpdateItem = NSMenuItem(title: "检查更新…", action: #selector(actionCheckForUpdates), keyEquivalent: "")
+        checkUpdateItem.target = self
+        checkUpdateItem.image = sfSymbol("arrow.triangle.2.circlepath")
+        menu.addItem(checkUpdateItem)
+        updateMenuItem = checkUpdateItem
+
+        let starItem = NSMenuItem(title: "在 GitHub 上点 Star", action: #selector(actionOpenGitHubStar), keyEquivalent: "")
+        starItem.target = self
+        starItem.image = sfSymbol("star")
+        menu.addItem(starItem)
+
         menu.addItem(.separator())
 
         let hideItem = NSMenuItem(title: "隐藏梵醺儿", action: #selector(toggleHide), keyEquivalent: ".")
@@ -1789,6 +1821,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
 
         panel.contentView = webView
         panel.orderFrontRegardless()
+
+        NotificationCenter.default.addObserver(
+            forName: NSWindow.didResignKeyNotification,
+            object: panel,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self = self, self.isChatSpotlightMode else { return }
+            if Date().timeIntervalSince1970 - self.chatSpotlightOpenedAt < 0.35 { return }
+            self.webView.evaluateJavaScript("window.__fanCloseChat && window.__fanCloseChat();", completionHandler: nil)
+        }
     }
 
     func loadWebView() {
@@ -1872,6 +1914,33 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
                     self.webView.evaluateJavaScript("window.__fanBarReady && window.__fanBarReady();", completionHandler: nil)
                 }
             }
+        case "setChatSpotlight":
+            if let active = body["active"] as? Bool {
+                if self.isChatSpotlightMode != active {
+                    self.isChatSpotlightMode = active
+                    if active {
+                        let curScr = self.screenForAppKitPoint(NSEvent.mouseLocation)
+                        self.chatSpotlightScreenID = self.displayID(of: curScr)
+                        self.chatSpotlightOpenedAt = Date().timeIntervalSince1970
+                    } else {
+                        self.chatSpotlightScreenID = nil
+                    }
+                    self.updatePanelLevel()
+                    self.updateWindowPosition(force: true)
+                    if active {
+                        self.panel.allowKeyInput = true
+                        self.panel.ignoresMouseEvents = false
+                        self.panel.orderFrontRegardless()
+                        NSApp.activate(ignoringOtherApps: true)
+                        self.panel.makeKey()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in
+                            self?.webView.evaluateJavaScript("window.__fanChatSpotlightReady && window.__fanChatSpotlightReady();", completionHandler: nil)
+                        }
+                    }
+                } else if active {
+                    self.webView.evaluateJavaScript("window.__fanChatSpotlightReady && window.__fanChatSpotlightReady();", completionHandler: nil)
+                }
+            }
         case "barInputFocus":
             let focused = (body["focused"] as? Bool) ?? false
             self.panel.allowKeyInput = focused
@@ -1934,6 +2003,26 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
             }
         case "revealApp":
             self.actionRevealApp()
+        case "openExternalUrl":
+            if let raw = body["url"] as? String,
+               (raw.hasPrefix("https://") || raw.hasPrefix("http://")),
+               let url = URL(string: raw) {
+                NSWorkspace.shared.open(url)
+            }
+        case "updateState":
+            let hasUpdate = (body["hasUpdate"] as? Bool) ?? false
+            let latest = (body["latestVersion"] as? String) ?? ""
+            DispatchQueue.main.async { [weak self] in
+                if hasUpdate && !latest.isEmpty {
+                    self?.updateMenuItem?.title = "发现新版本 v\(latest)…"
+                } else {
+                    self?.updateMenuItem?.title = "检查更新…"
+                }
+            }
+        case "restartForUpdate":
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                self?.quitApp()
+            }
         case "applySettings":
             if let s = body["settings"] as? [String: Any] {
                 var needsMove = false
@@ -2003,6 +2092,31 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
             self.dragOriginMode = self.lastEffectiveMode
             self.dragStartedFree = (self.lastEffectiveMode == "free")
             self.dragLifted = self.dragStartedFree
+            self.dragSmoothVx = 0
+            self.dragSmoothVy = 0
+            self.lastDragSlideSent = .nan
+            if let gx = body["grabOffsetFromRight"] as? Double, gx.isFinite {
+                self.dragGrabOffsetFromRight = CGFloat(min(260, max(20, gx))) * self.scaleFactor
+            } else {
+                self.dragGrabOffsetFromRight = 105 * self.scaleFactor
+            }
+            if let gy = body["grabOffsetFromBottom"] as? Double, gy.isFinite {
+                self.dragGrabOffsetFromBottom = CGFloat(min(220, max(16, gy))) * self.scaleFactor
+            } else {
+                self.dragGrabOffsetFromBottom = 78 * self.scaleFactor
+            }
+            if let pw = body["petWidth"] as? Double, pw.isFinite {
+                self.dragPetWidth = CGFloat(min(300, max(120, pw))) * self.scaleFactor
+            } else {
+                self.dragPetWidth = 200 * self.scaleFactor
+            }
+            // Cache right-wall window rect once on dragStart so dragging NEVER queries CGWindowList at 60Hz!
+            if self.lastSurfaceKind == "window_right_wall" {
+                let ctx = self.inspectScreenContext(primaryHeight: self.primaryDisplayHeight())
+                self.dragRightWallRect = (self.anchorMode == .kitty ? ctx.kittyBounds : ctx.frontmostBounds)
+            } else {
+                self.dragRightWallRect = nil
+            }
             self.dragLiftOffsetFromMouse = NSPoint(
                 x: self.panel.frame.origin.x - self.dragStartMouse.x,
                 y: self.panel.frame.origin.y - self.dragStartMouse.y
@@ -2011,7 +2125,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
             self.panel.ignoresMouseEvents = false
             self.webView.evaluateJavaScript("window.__fanDragStart && window.__fanDragStart();", completionHandler: nil)
         case "dragMove":
-            self.stepActiveDrag()
+            // Driven smoothly at fixed 60Hz by animTimer to avoid duplicate IPC / velocity jitter
+            break
         case "dragEnd":
             self.finishActiveDrag()
         case "quit":
@@ -2184,11 +2299,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
         }
         let now = NSEvent.mouseLocation
         let nowT = CACurrentMediaTime()
-        let dt = max(0.012, nowT - lastDragTime)
-        let vx = (now.x - lastDragMouse.x) / CGFloat(dt)
-        let vy = (now.y - lastDragMouse.y) / CGFloat(dt)
+        let dt = max(0.012, min(0.05, nowT - lastDragTime))
+        let rawVx = (now.x - lastDragMouse.x) / CGFloat(dt)
+        let rawVy = (now.y - lastDragMouse.y) / CGFloat(dt)
         lastDragMouse = now
         lastDragTime = nowT
+
+        // Low-pass filter velocity so drag tilt is silky-smooth instead of oscillating every frame
+        dragSmoothVx = dragSmoothVx * 0.68 + rawVx * 0.32
+        dragSmoothVy = dragSmoothVy * 0.68 + rawVy * 0.32
 
         let dx = now.x - dragStartMouse.x
         let dy = now.y - dragStartMouse.y
@@ -2198,9 +2317,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
         let isWideBarOrigin = (dragOriginMode == "focused_bar" || dragOriginMode == "kitty_bar" || dragOriginMode == "dock_bottom")
 
         if !dragLifted && isWideBarOrigin && abs(dy) < 62 {
-            // Smooth horizontal slide right along the window/Dock edge — NO accidental tear-off into bar counter!
-            let js = String(format: "window.__fanSlideOnBar && window.__fanSlideOnBar(%.1f);", Double(dx))
-            webView.evaluateJavaScript(js, completionHandler: nil)
+            // Smooth horizontal slide along window/Dock edge; skip redundant IPC when dx unchanged
+            if lastDragSlideSent.isNaN || abs(dx - lastDragSlideSent) >= 0.4 || abs(dragSmoothVx) > 8 {
+                lastDragSlideSent = dx
+                let js = String(
+                    format: "window.__fanSlideOnBar && window.__fanSlideOnBar(%.1f); window.__fanDragVel && window.__fanDragVel(%.1f, %.1f);",
+                    Double(dx), Double(dragSmoothVx), Double(dragSmoothVy)
+                )
+                webView.evaluateJavaScript(js, completionHandler: nil)
+            }
+            return
         } else if !dragLifted && dragOriginMode == "fullscreen_bottom_peek" && dy < 110 {
             let maxX = max(bounds.minX, bounds.maxX - panel.frame.width)
             let clampedX = min(max(dragStartOrigin.x + dx, bounds.minX), maxX)
@@ -2210,9 +2336,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
         } else if !dragLifted && (dragOriginMode == "fullscreen_side_peek" || dragOriginMode == "edge_right") && dx > -100 {
             if lastSurfaceKind == "window_right_wall" {
                 let clampedY = min(max(dragStartOrigin.y + dy, bounds.minY + 8), bounds.maxY - panel.frame.height - 8)
-                let ctx = inspectScreenContext(primaryHeight: primaryDisplayHeight())
-                let baseRect = (anchorMode == .kitty ? ctx.kittyBounds : ctx.frontmostBounds)
-                if let br = baseRect {
+                if let br = dragRightWallRect {
                     let primaryH = primaryDisplayHeight()
                     let winBottom = primaryH - (br.origin.y + br.height)
                     let span = max(1, br.height - panel.frame.height)
@@ -2229,16 +2353,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
                 panel.setFrameOrigin(NSPoint(x: round(bounds.maxX - panel.frame.width), y: round(clampedY)))
             }
         } else {
-            // Deliberately lifted off the edge: float temporarily under cursor WITHOUT permanently overwriting anchorMode!
+            // Deliberately lifted off the edge: float smoothly under cursor with ZERO patrolX snap-back!
             if !dragLifted {
                 dragLifted = true
                 let w: CGFloat = round(450 * scaleFactor)
                 let h: CGFloat = round(320 * scaleFactor)
                 let liftOrigin = NSPoint(
-                    x: round(now.x - w + 105 * scaleFactor),
-                    y: round(now.y - 78 * scaleFactor)
+                    x: round(now.x - w + 12 * scaleFactor + dragGrabOffsetFromRight),
+                    y: round(now.y - dragGrabOffsetFromBottom)
                 )
                 dragLiftOffsetFromMouse = NSPoint(x: liftOrigin.x - now.x, y: liftOrigin.y - now.y)
+                webView.evaluateJavaScript("window.__fanDragLift && window.__fanDragLift();", completionHandler: nil)
                 panel.setFrame(NSRect(origin: liftOrigin, size: NSSize(width: w, height: h)), display: true)
                 setEffectiveMode("free", hasSupport: false, surface: "none")
             } else {
@@ -2246,12 +2371,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
                     x: round(now.x + dragLiftOffsetFromMouse.x),
                     y: round(now.y + dragLiftOffsetFromMouse.y)
                 )
-                panel.setFrameOrigin(nextOrigin)
+                if abs(nextOrigin.x - panel.frame.origin.x) >= 0.5 || abs(nextOrigin.y - panel.frame.origin.y) >= 0.5 {
+                    panel.setFrameOrigin(nextOrigin)
+                }
             }
         }
 
-        let js = String(format: "window.__fanDragVel && window.__fanDragVel(%.1f, %.1f);", Double(vx), Double(vy))
-        webView.evaluateJavaScript(js, completionHandler: nil)
+        if abs(dragSmoothVx) > 6 || abs(dragSmoothVy) > 6 {
+            let js = String(format: "window.__fanDragVel && window.__fanDragVel(%.1f, %.1f);", Double(dragSmoothVx), Double(dragSmoothVy))
+            webView.evaluateJavaScript(js, completionHandler: nil)
+        }
     }
 
     func finishActiveDrag() {
@@ -2297,12 +2426,19 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
                         applyMode(nextMode, persist: true)
                         sendSnapToast("➡️ 贴到窗口右边探头啦～（上下可拖）")
                     } else {
-                        let ratio = min(max((petCenterX - hit.rect.minX) / max(1, hit.rect.width), 0.0), 1.0)
+                        let minW: CGFloat = isKittyHit ? 460 : 420
+                        let barW = min(max(hit.rect.width, minW), bounds.width)
+                        let clampedX = min(max(hit.rect.origin.x, bounds.minX), bounds.maxX - barW)
+                        let padX = 12 * scaleFactor
+                        let usable = max(1, barW - dragPetWidth - padX * 2)
+                        let petLeftX = petCenterX - dragPetWidth * 0.5
+                        let ratio = min(max((petLeftX - (clampedX + padX)) / usable, 0.0), 1.0)
+                        // Set JS preferredXRatio BEFORE resizing window so resize handler snaps cleanly without flashing right!
+                        let js = String(format: "window.__fanSnapRatio && window.__fanSnapRatio(%.4f);", Double(ratio))
+                        webView.evaluateJavaScript(js, completionHandler: nil)
                         applyWindowEdge(hit.edge, persist: true)
                         postDaemon(path: "settings", payload: ["windowXRatio": Double(ratio)])
                         applyMode(nextMode, persist: true)
-                        let js = String(format: "window.__fanSnapRatio && window.__fanSnapRatio(%.3f);", Double(ratio))
-                        webView.evaluateJavaScript(js, completionHandler: nil)
                         sendSnapToast(hit.edge == .bottom ? "⬇️ 坐到窗口底边啦～（左右可拖）" : "⬆️ 爬回窗口顶沿啦～（左右可拖）")
                     }
                     return
@@ -2384,23 +2520,34 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
     // MARK: - Window Tracking, Smooth Animation & Cursor Sensing
     func startTrackingTimers() {
         // Real-time 25Hz focused-window tracking so moving/switching windows feels instant
-        trackTimer = Timer.scheduledTimer(withTimeInterval: 0.04, repeats: true) { [weak self] _ in
+        let tTrack = Timer(timeInterval: 0.04, repeats: true) { [weak self] _ in
             self?.updateWindowPosition(force: false)
         }
-        animTimer = Timer.scheduledTimer(withTimeInterval: 0.033, repeats: true) { [weak self] _ in
+        RunLoop.main.add(tTrack, forMode: .common)
+        trackTimer = tTrack
+
+        let tAnim = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
             guard let self = self else { return }
+            self.animTickCount &+= 1
             if self.isDragging {
                 self.stepActiveDrag()
             } else {
                 self.tickSmoothFrame()
             }
-            self.updateHitTestAndCursor()
+            if !self.isDragging && (self.animTickCount & 1) == 0 {
+                self.updateHitTestAndCursor()
+            }
         }
+        RunLoop.main.add(tAnim, forMode: .common)
+        animTimer = tAnim
+
         // Lightweight system idle-time sensor + T3 Code Dock badge watcher (every 2s)
-        idleTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+        let tIdle = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
             self?.reportUserIdleState()
             self?.pollT3CodeDockBadge()
         }
+        RunLoop.main.add(tIdle, forMode: .common)
+        idleTimer = tIdle
     }
 
     func pollT3CodeDockBadge() {
@@ -2851,7 +2998,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
     }
 
     func updatePanelLevel() {
-        if isWiggleMode || isBarMode || isInFullscreen {
+        if isWiggleMode || isBarMode || isChatSpotlightMode || isInFullscreen {
             panel.level = .statusBar
         } else {
             panel.level = .floating
@@ -3009,6 +3156,24 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
             }
             scheduleFrame(target, force: force)
             setEffectiveMode("wiggle_break", hasSupport: true, surface: "window_inner_bottom")
+            return
+        }
+
+        // Center-screen Full-Body Chat Spotlight mode (opt-in via Settings, off by default)
+        if isChatSpotlightMode {
+            setAutoHiddenForFullscreen(false)
+            isInFullscreen = ctx.isNativeFullscreen
+            updatePanelLevel()
+            let spotScr = screen(forDisplayID: chatSpotlightScreenID) ?? activeScreen
+            let bounds = ctx.isNativeFullscreen ? spotScr.frame : spotScr.visibleFrame
+            let spotScale = max(0.92, min(1.18, scaleFactor))
+            let spotW = min(round(520 * spotScale), bounds.width - 32)
+            let spotH = min(round(540 * spotScale), bounds.height - 32)
+            let x = round(bounds.midX - spotW * 0.5)
+            let y = round(bounds.midY - spotH * 0.5)
+            let target = NSRect(x: x, y: y, width: spotW, height: spotH)
+            scheduleFrame(target, force: true)
+            setEffectiveMode("chat_spotlight", hasSupport: true, surface: "center_spotlight")
             return
         }
 
@@ -3378,6 +3543,20 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
     }
 
     @objc func openSettingsWindow() {
+        openSettingsWindowWithOptions(initialPane: nil, autoCheckUpdate: false)
+    }
+
+    @objc func actionCheckForUpdates() {
+        openSettingsWindowWithOptions(initialPane: "about", autoCheckUpdate: true)
+    }
+
+    @objc func actionOpenGitHubStar() {
+        if let url = URL(string: "https://github.com/wakaka6/fan-soule") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    func openSettingsWindowWithOptions(initialPane: String?, autoCheckUpdate: Bool) {
         if let win = settingsWindow {
             win.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -3385,6 +3564,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
             pushAudioStatusToSettings()
             if let snap = sensorHub?.snapshot {
                 pushSensorSnapshot(snap)
+            }
+            if let pane = initialPane {
+                let flag = autoCheckUpdate ? "true" : "false"
+                settingsWebView?.evaluateJavaScript(
+                    "window.__fanOpenSettingsTab && window.__fanOpenSettingsTab('\(pane)', \(flag));",
+                    completionHandler: nil
+                )
             }
             startAXPolling()
             return
@@ -3419,7 +3605,18 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
         wv.autoresizingMask = [.width, .height]
         wv.setValue(false, forKey: "drawsBackground")
 
-        let url = daemonURL.appendingPathComponent("settings.html")
+        var comps = URLComponents(url: daemonURL.appendingPathComponent("settings.html"), resolvingAgainstBaseURL: false)
+        var qItems: [URLQueryItem] = []
+        if let pane = initialPane {
+            qItems.append(URLQueryItem(name: "pane", value: pane))
+        }
+        if autoCheckUpdate {
+            qItems.append(URLQueryItem(name: "checkUpdate", value: "1"))
+        }
+        if !qItems.isEmpty {
+            comps?.queryItems = qItems
+        }
+        let url = comps?.url ?? daemonURL.appendingPathComponent("settings.html")
         var req = URLRequest(url: url)
         req.cachePolicy = .reloadIgnoringLocalCacheData
         wv.load(req)

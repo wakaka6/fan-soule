@@ -213,7 +213,7 @@ const STATIC_HANDSHAKE_ACK = "记在万魔殿的小酒本里啦～今晚也只�
 
 const recentInternalCalls: InternalCallStamp[] = [];
 let lastLlmCallAt = 0;
-let cachedModels: { at: number; list: string[] } = { at: 0, list: [] };
+let cachedModels: { at: number; base: string; list: string[] } = { at: 0, base: "", list: [] };
 let activeSession: StickySession | null = null;
 let pendingMemoryDeltas: string[] = [];
 let reflectionInFlight = false;
@@ -244,8 +244,9 @@ const PREFERRED_FAST_MODELS = [
 ];
 
 function resolveEndpoint(cfg: LlmConfig): string {
-  const raw = (cfg.baseUrl || cfg.magpieUrl || "http://127.0.0.1:3425").trim().replace(/\/+$/, "");
-  if (raw.endsWith("/v1")) return raw;
+  let raw = (cfg.baseUrl || cfg.magpieUrl || "http://127.0.0.1:3425").trim().replace(/\/+$/, "");
+  raw = raw.replace(/\/chat\/completions$/i, "").replace(/\/+$/, "");
+  if (/\/v\d+[a-z0-9]*$/i.test(raw)) return raw;
   return `${raw}/v1`;
 }
 
@@ -318,10 +319,10 @@ export function isRecentInternalLlmCall(
 
 export async function fetchAvailableLlmModels(cfg: LlmConfig): Promise<string[]> {
   const now = Date.now();
-  if (cachedModels.list.length > 0 && now - cachedModels.at < 60000) {
+  const base = resolveEndpoint(cfg);
+  if (cachedModels.base === base && cachedModels.list.length > 0 && now - cachedModels.at < 60000) {
     return cachedModels.list;
   }
-  const base = resolveEndpoint(cfg);
   const headers: Record<string, string> = { "User-Agent": "fan-soule-pet/1.0" };
   if (cfg.apiKey) headers["Authorization"] = `Bearer ${cfg.apiKey}`;
   try {
@@ -329,7 +330,7 @@ export async function fetchAvailableLlmModels(cfg: LlmConfig): Promise<string[]>
     const timer = setTimeout(() => ctrl.abort(), 2500);
     const res = await fetch(`${base}/models`, { headers, signal: ctrl.signal });
     clearTimeout(timer);
-    if (!res.ok) return cachedModels.list;
+    if (!res.ok) return cachedModels.base === base ? cachedModels.list : [];
     const data: any = await res.json();
     const ids: string[] = Array.isArray(data?.data)
       ? data.data.map((m: any) => String(m?.id || "")).filter(Boolean)
@@ -345,10 +346,10 @@ export async function fetchAvailableLlmModels(cfg: LlmConfig): Promise<string[]>
       if (aFast !== bFast) return aFast - bFast;
       return a.localeCompare(b);
     });
-    cachedModels = { at: now, list: ids.slice(0, 40) };
+    cachedModels = { at: now, base, list: ids.slice(0, 40) };
     return cachedModels.list;
   } catch {
-    return cachedModels.list;
+    return cachedModels.base === base ? cachedModels.list : [];
   }
 }
 

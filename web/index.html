@@ -107,6 +107,22 @@
     </div>
   </div>
 
+  <!-- Center-Screen Full-Body Chat Spotlight (opt-in via Settings, off by default) -->
+  <div id="chat-spotlight" class="hidden">
+    <div id="spotlight-bubble" class="hit-target">
+      <span id="spotlight-bubble-text">达令叫我？说吧，醺儿正看着你呢♪</span>
+    </div>
+    <div id="spotlight-hero" class="hit-target" title="点击互动 · Esc 收起">
+      <div id="spotlight-glow" aria-hidden="true"></div>
+      <img id="spotlight-sprite" src="/assets/gifs/fan_31.gif" alt="梵醺儿" draggable="false" />
+    </div>
+    <form id="spotlight-form" class="hit-target" autocomplete="off">
+      <input id="spotlight-input" type="text" maxlength="220" placeholder="和醺儿说一句…（定倒计时 / 切歌 / 记事 / 闲聊）" />
+      <button id="btn-spotlight-send" type="submit" title="发送 (Enter)">↵</button>
+      <button id="btn-spotlight-close" type="button" title="收起 (Esc)">×</button>
+    </form>
+  </div>
+
   <!-- In-Overlay Pandemonium Bar Counter ("万魔殿吧台 · 轮盘拼酒" — directly replicates the game!) -->
   <div id="bar-stage" class="hidden">
     <div id="bar-top-controls" class="hit-target">
