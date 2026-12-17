@@ -464,6 +464,7 @@
       const prevJumpKey = state.settings?.jumpHotkey;
       const prevWindowEdge = state.settings?.windowEdge;
       const prevPhys = state.settings?.physicalSensorsEnabled;
+      const prevSpot = state.settings?.chatSpotlight;
       const prevIdleGifs = Array.isArray(state.settings?.musicIdleGifs) ? [...state.settings.musicIdleGifs] : [];
       const prevHypeGifs = Array.isArray(state.settings?.musicHypeGifs) ? [...state.settings.musicHypeGifs] : [];
       const wasSynced = hostSettingsSynced;
@@ -510,6 +511,7 @@
       if (
         !hostSettingsSynced ||
         (typeof snap.settings.physicalSensorsEnabled === "boolean" && snap.settings.physicalSensorsEnabled !== prevPhys) ||
+        (typeof snap.settings.chatSpotlight === "boolean" && snap.settings.chatSpotlight !== prevSpot) ||
         (typeof snap.settings.windowEdge === "string" && snap.settings.windowEdge !== prevWindowEdge) ||
         (typeof snap.settings.bossHotkey === "string" && snap.settings.bossHotkey !== prevBossKey) ||
         (typeof snap.settings.chatHotkey === "string" && snap.settings.chatHotkey !== prevChatKey) ||
@@ -2585,9 +2587,21 @@
   }
 
   window.__fanChatSpotlightReady = () => revealChatSpotlightReady();
+  window.__fanFocusChatInput = () => {
+    if (chatSpotlightOpen && spotlightInput && !spotlightInput.disabled) {
+      spotlightInput.focus();
+    } else if (chatOpen && chatInput) {
+      chatInput.focus();
+    }
+  };
 
   function openChatSpotlight() {
     if (!chatSpotlight || !spotlightInput) return;
+    if (chatSpotlightOpen) {
+      revealChatSpotlightReady();
+      spotlightInput.focus();
+      return;
+    }
     hideMenu();
     hideHudNow();
     if (barOpen) closeBarStage();
@@ -2732,6 +2746,7 @@
     });
 
     spotlightInput.addEventListener("keydown", (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === "Escape") {
         e.preventDefault();
         spotlightInput.value = "";
@@ -2768,6 +2783,7 @@
     });
 
     chatInput.addEventListener("keydown", (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === "Escape") {
         e.preventDefault();
         chatInput.value = "";

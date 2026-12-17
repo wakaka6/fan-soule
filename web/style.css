@@ -2107,6 +2107,9 @@ body.show-hud #main-pet-wrap.hud-right #hud {
 #spotlight-bubble {
   max-width: 400px;
   min-width: 140px;
+  max-height: 118px;
+  overflow-y: auto;
+  flex-shrink: 0;
   padding: 10px 16px;
   border-radius: 16px;
   background: rgba(252, 252, 254, 0.88);
@@ -2136,8 +2139,10 @@ body.show-hud #main-pet-wrap.hud-right #hud {
 
 #spotlight-hero {
   position: relative;
-  width: 288px;
-  height: 288px;
+  width: 268px;
+  height: 268px;
+  flex-shrink: 1;
+  min-height: 180px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2175,8 +2180,9 @@ body.show-hud #main-pet-wrap.hud-right #hud {
 
 #spotlight-sprite {
   position: relative;
-  width: 284px;
-  height: 284px;
+  width: 264px;
+  height: 264px;
+  max-height: 100%;
   object-fit: contain;
   filter: drop-shadow(0 18px 34px rgba(0, 0, 0, 0.32));
   user-select: none;
@@ -2187,6 +2193,8 @@ body.show-hud #main-pet-wrap.hud-right #hud {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
+  margin-bottom: 18px;
   width: min(410px, calc(100vw - 44px));
   padding: 6px 8px 6px 14px;
   border-radius: 14px;
