@@ -3,6 +3,18 @@
 All notable changes to **Fan Soule** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.0] - 2026-12-18
+
+### Added
+- **In-App Auto-Updater (`检查更新与原地静默安装`)**: Checks GitHub Releases (`SHA256SUMS.txt` verified), downloads architecture-matched `.zip`, atomically swaps `FanSoule.app`, and relaunches seamlessly from Settings (`关于`) or the menu bar.
+- **Restrained One-Click GitHub Star**: Compact `wakaka6/fan-soule` link + subtle Star button in Settings sidebar & About pane — idempotently stars via local `gh` (never unstars if already starred; zero errors or prompts if `gh` is unavailable, silently falls back to opening the repo in browser).
+- **Music Choreography Cheer (`fan_29.gif`)**: Added hands-up cheer motion with 2-beat rhythm sync; music expression pool toggles now apply live without restart.
+
+### Fixed
+- **Left-Edge Disappearance & Overlay Layout**: Switched non-sidewall `#pet-overlays` to absolute positioning so HUD/bubbles never shift `#main-pet-wrap` width off-screen near the left window edge.
+- **Smooth Window-Edge Dragging**: Fixed jittery edge dragging by keeping `patrolX` stable while dragging, attaching macOS RunLoop timers to `.common` mode, and aligning `patrolX` with panel snap on lift/drop.
+- **Public Release Signing**: `scripts/package-mac.sh` no longer auto-signs public packages with a personal `Apple Development` certificate.
+
 ## [0.2.0] - 2026-12-15
 
 ### Added
