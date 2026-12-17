@@ -987,6 +987,99 @@
       color: var(--text-secondary);
     }
 
+    /* Knowledge Graph & 24h Rhythm Sparkline */
+    .rhythm-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: var(--text-secondary);
+    }
+    .rhythm-bars {
+      display: grid;
+      grid-template-columns: repeat(24, 1fr);
+      align-items: end;
+      gap: 3px;
+      height: 34px;
+      padding: 4px 2px 0;
+    }
+    .rhythm-bar {
+      border-radius: 2px 2px 1px 1px;
+      background: var(--accent);
+      opacity: 0.25;
+      min-height: 3px;
+      transition: height 0.2s ease, opacity 0.2s ease;
+    }
+    .rhythm-bar.peak {
+      opacity: 0.92;
+    }
+    .rhythm-bar.warm {
+      opacity: 0.56;
+    }
+    .rhythm-axis {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      color: var(--text-tertiary);
+      font-variant-numeric: tabular-nums;
+      margin-top: 2px;
+    }
+    .graph-facts {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .fact-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 8px;
+      border-radius: 7px;
+      background: var(--subtle-bg);
+      border: 1px solid var(--chip-border);
+      font-size: 11.5px;
+      color: var(--text-primary);
+    }
+    .fact-pill.src-macos {
+      background: var(--accent-soft);
+      border-color: rgba(0, 122, 255, 0.22);
+    }
+    .fact-pred {
+      color: var(--text-secondary);
+      font-size: 11px;
+    }
+    .fact-src {
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: var(--chip-bg);
+      color: var(--text-secondary);
+    }
+    .fact-pill button {
+      border: none;
+      background: transparent;
+      color: var(--text-tertiary);
+      cursor: default;
+      font-size: 13px;
+      line-height: 1;
+      padding: 0 1px;
+    }
+    .fact-pill button:hover {
+      color: var(--err-fg);
+    }
+    .link-btn {
+      border: none;
+      background: transparent;
+      color: var(--accent);
+      font-size: 11.5px;
+      font-family: inherit;
+      cursor: default;
+      padding: 0;
+    }
+    .link-btn:hover {
+      text-decoration: underline;
+    }
+
     /* About & Auto Update */
     .about-hero {
       display: flex;
@@ -1404,6 +1497,85 @@
             </div>
           </div>
 
+          <div class="group-label">桌面操控（Computer Use）</div>
+          <div class="group-card">
+            <div class="row">
+              <div class="row-label">
+                <strong>开启桌面操控</strong>
+                <small>纯后台 AX 操控，不抢鼠标焦点；敏感动作强制确认；双击 Esc 急停</small>
+              </div>
+              <label class="switch"><input id="computerUseEnabled" type="checkbox" /><span class="slider-toggle"></span></label>
+            </div>
+            <div class="row">
+              <div class="row-label">
+                <strong>专用模型</strong>
+                <small>可与主对话分开配置，留空则跟随主对话模型</small>
+              </div>
+              <div class="row-control">
+                <input id="computerUseModel" class="text-input" list="cu-model-list" placeholder="跟随主对话模型" style="min-width: 210px;" />
+                <datalist id="cu-model-list"></datalist>
+              </div>
+            </div>
+            <div class="row stacked">
+              <details class="advanced-box">
+                <summary>独立接口与密钥（可选）</summary>
+                <div class="adv-grid">
+                  <div class="adv-field">
+                    <label for="computerUseBaseUrl">接口地址</label>
+                    <input id="computerUseBaseUrl" class="text-input" type="text" placeholder="留空复用主对话接口" />
+                  </div>
+                  <div class="adv-field">
+                    <label for="computerUseApiKey">API 密钥</label>
+                    <input id="computerUseApiKey" class="text-input" type="password" placeholder="留空复用主对话密钥" />
+                  </div>
+                  <div class="adv-hint">支持任意 OpenAI 兼容接口（如 Claude / Gemini / OpenRouter / 本地 Ollama）</div>
+                </div>
+              </details>
+            </div>
+            <div class="row stacked">
+              <div class="btn-row">
+                <button id="btn-cu-bench" class="btn" type="button">状态与延迟测速</button>
+                <span id="cu-status-badge" class="ax-badge" style="display:none;"></span>
+              </div>
+              <div id="cu-bench-preview" class="llm-preview"></div>
+            </div>
+          </div>
+
+          <div class="group-label">个人画像</div>
+          <div class="group-card">
+            <div class="row">
+              <div class="row-label">
+                <strong>macOS 知识图谱</strong>
+                <small>读取本机图谱补充画像（只读脱敏）</small>
+              </div>
+              <label class="switch"><input id="macosKnowledgeGraphEnabled" type="checkbox" /><span class="slider-toggle"></span></label>
+            </div>
+            <div id="iknow-status-row" class="row" style="display:none;">
+              <div class="row-label">
+                <strong id="iknow-summary">准备同步</strong>
+              </div>
+              <div class="row-control">
+                <span id="iknow-badge" class="ax-badge">未授权</span>
+                <button id="btn-iknow-sync" class="btn" type="button">同步</button>
+                <button id="btn-iknow-fda" class="btn" type="button" style="display:none;">打开设置</button>
+                <button id="btn-iknow-reveal" class="btn" type="button" style="display:none;" title="在访达中显示应用">显示应用</button>
+              </div>
+            </div>
+            <div class="row stacked">
+              <div class="rhythm-header">
+                <span>活跃节律</span>
+                <button id="btn-restore-facts" class="link-btn" type="button" style="display:none;">恢复已忽略</button>
+              </div>
+              <div>
+                <div id="rhythm-sparkline" class="rhythm-bars" aria-hidden="true"></div>
+                <div class="rhythm-axis">
+                  <span>00</span><span>06</span><span>12</span><span>18</span><span>24</span>
+                </div>
+              </div>
+              <div id="graph-facts-list" class="graph-facts"></div>
+            </div>
+          </div>
+
           <div class="group-label">小酒本</div>
           <div class="group-card">
             <div class="row stacked">
@@ -1703,6 +1875,9 @@
       $("appSceneSync").checked = current.appSceneSync !== false;
       $("magpieEnabled").checked = current.magpieEnabled !== false;
       $("chatSpotlight").checked = current.chatSpotlight !== false;
+      if ($("macosKnowledgeGraphEnabled")) {
+        $("macosKnowledgeGraphEnabled").checked = Boolean(current.macosKnowledgeGraphEnabled);
+      }
       $("llmEnabled").checked = current.llmEnabled !== false;
       if (current.llmModel) {
         ensureModelOption(current.llmModel);
@@ -1710,6 +1885,12 @@
       }
       $("llmBaseUrl").value = current.llmBaseUrl || "";
       $("llmApiKey").value = current.llmApiKey || "";
+      if ($("computerUseEnabled")) {
+        $("computerUseEnabled").checked = Boolean(current.computerUseEnabled);
+        $("computerUseModel").value = current.computerUseModel || "";
+        $("computerUseBaseUrl").value = current.computerUseBaseUrl || "";
+        $("computerUseApiKey").value = current.computerUseApiKey || "";
+      }
       $("bubblesEnabled").checked = Boolean(current.bubblesEnabled);
       $("hideFromScreenShare").checked = current.hideFromScreenShare !== false;
       $("systemAlertsEnabled").checked = current.systemAlertsEnabled !== false;
@@ -1759,6 +1940,30 @@
     $("appSceneSync").addEventListener("change", (e) => patchSettings({ appSceneSync: e.target.checked }));
     $("magpieEnabled").addEventListener("change", (e) => patchSettings({ magpieEnabled: e.target.checked }));
     $("chatSpotlight").addEventListener("change", (e) => patchSettings({ chatSpotlight: e.target.checked }));
+    $("macosKnowledgeGraphEnabled")?.addEventListener("change", (e) => {
+      patchSettings({ macosKnowledgeGraphEnabled: e.target.checked }).then(() => loadNotebook());
+    });
+    $("btn-iknow-sync")?.addEventListener("click", async () => {
+      const btn = $("btn-iknow-sync");
+      if (btn) { btn.disabled = true; btn.textContent = "同步中…"; }
+      try {
+        const res = await fetch("/memory/iknow/sync", { method: "POST" });
+        const data = await res.json();
+        if (data?.notebook) renderNotebook(data.notebook);
+        if (data?.graph) renderProfileGraph(data.graph);
+        flashSaved();
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = "同步"; }
+      }
+    });
+    $("btn-iknow-fda")?.addEventListener("click", () => postBridge({ type: "openFdaPrivacy" }));
+    $("btn-iknow-reveal")?.addEventListener("click", () => postBridge({ type: "revealApp" }));
+    $("btn-restore-facts")?.addEventListener("click", async () => {
+      const res = await fetch("/memory/fact/restore", { method: "POST" });
+      const data = await res.json();
+      if (data?.graph) renderProfileGraph(data.graph);
+      flashSaved();
+    });
     $("llmEnabled").addEventListener("change", (e) => patchSettings({ llmEnabled: e.target.checked }));
     $("llmModel").addEventListener("change", (e) => patchSettings({ llmModel: e.target.value }));
     $("llmBaseUrl").addEventListener("change", (e) => {
@@ -1767,6 +1972,67 @@
     $("llmApiKey").addEventListener("change", (e) => {
       patchSettings({ llmApiKey: e.target.value.trim() }).then(() => loadLlmModels());
     });
+    $("computerUseEnabled")?.addEventListener("change", (e) => {
+      patchSettings({ computerUseEnabled: e.target.checked }).then(() => refreshComputerStatus());
+    });
+    $("computerUseModel")?.addEventListener("change", (e) => {
+      patchSettings({ computerUseModel: e.target.value.trim() });
+    });
+    $("computerUseBaseUrl")?.addEventListener("change", (e) => {
+      patchSettings({ computerUseBaseUrl: e.target.value.trim() });
+    });
+    $("computerUseApiKey")?.addEventListener("change", (e) => {
+      patchSettings({ computerUseApiKey: e.target.value.trim() });
+    });
+    async function refreshComputerStatus() {
+      const badge = $("cu-status-badge");
+      if (!badge) return;
+      try {
+        const res = await fetch("/computer/status");
+        const data = await res.json();
+        badge.style.display = "inline-flex";
+        if (!data.connected) {
+          badge.textContent = "宿主未连接";
+          badge.className = "ax-badge warn";
+        } else if (data.host && !data.host.axTrusted) {
+          badge.textContent = "缺少辅助功能权限";
+          badge.className = "ax-badge warn";
+        } else {
+          const shot = data.host?.screenCapture ? "截屏就绪" : "仅AX模式";
+          badge.textContent = data.enabled ? `已就绪 · ${shot}` : `已关闭 · ${shot}`;
+          badge.className = data.enabled ? "ax-badge ok" : "ax-badge";
+        }
+      } catch {}
+    }
+    $("btn-cu-bench")?.addEventListener("click", async () => {
+      const out = $("cu-bench-preview");
+      if (out) out.textContent = "正在检测权限并运行本地延迟基准…";
+      await refreshComputerStatus();
+      try {
+        const res = await fetch("/computer/bench", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ rounds: 15 })
+        });
+        const data = await res.json();
+        if (!data.ok || !data.native) {
+          if (out) out.textContent = `未就绪：${data.error || "原生宿主未连接"}`;
+          return;
+        }
+        const n = data.native;
+        const lines = [
+          `IPC RTT p50: ${data.wsRttMs?.p50 ?? "-"}ms`,
+          `焦点判定 p50: ${n.focusCheckMs?.p50 ?? "-"}ms`,
+          `急停响应 p50: ${n.abortAckMs?.p50 ?? "-"}ms`,
+          `AX 扫描(${n.axObserveMs?.elements ?? 0}控件) p50: ${n.axObserveMs?.p50 ?? "-"}ms`,
+          `辅助功能: ${n.axTrusted ? "✓" : "✗"} · 屏幕录制: ${n.screenCapture ? "✓" : "未授权(按需)"}`
+        ];
+        if (out) out.textContent = lines.join("  |  ");
+      } catch (err) {
+        if (out) out.textContent = `测速失败：${err}`;
+      }
+    });
+    void refreshComputerStatus();
 
     let recordingTarget = null;
     function renderBossHotkey(spec) {
@@ -2016,6 +2282,15 @@
           }
           ensureModelOption(saved);
           sel.value = saved;
+          const dl = $("cu-model-list");
+          if (dl) {
+            dl.innerHTML = "";
+            for (const m of models) {
+              const opt = document.createElement("option");
+              opt.value = m;
+              dl.appendChild(opt);
+            }
+          }
         }
       } catch {}
     }
@@ -2129,11 +2404,105 @@
       el.classList.toggle("ok", pct >= 75);
     }
 
+    function renderProfileGraph(graph) {
+      if (!graph) return;
+      const enabled = Boolean(current.macosKnowledgeGraphEnabled);
+      const statusRow = $("iknow-status-row");
+      const summaryEl = $("iknow-summary");
+      const badgeEl = $("iknow-badge");
+      const btnFda = $("btn-iknow-fda");
+      const btnReveal = $("btn-iknow-reveal");
+
+      if (statusRow) {
+        statusRow.style.display = enabled ? "" : "none";
+      }
+      if (enabled && badgeEl && summaryEl) {
+        const mac = graph.macos;
+        const st = mac?.status || "needs_fda";
+        badgeEl.className = "ax-badge";
+        if (st === "granted") {
+          badgeEl.textContent = "已连接";
+          badgeEl.classList.add("ok");
+          summaryEl.textContent = mac?.message || "已连接本机知识图谱";
+          if (btnFda) btnFda.style.display = "none";
+          if (btnReveal) btnReveal.style.display = "none";
+        } else if (st === "needs_fda") {
+          badgeEl.textContent = "未授权";
+          summaryEl.textContent = "需要完全磁盘访问权限";
+          if (btnFda) btnFda.style.display = "";
+          if (btnReveal) btnReveal.style.display = "";
+        } else {
+          badgeEl.textContent = "暂不可用";
+          summaryEl.textContent = mac?.message || "当前系统暂无可读取图谱";
+          if (btnFda) btnFda.style.display = "none";
+          if (btnReveal) btnReveal.style.display = "none";
+        }
+      }
+
+      const sparkEl = $("rhythm-sparkline");
+      if (sparkEl) {
+        const hourly = Array.isArray(graph.rhythm?.hourlyActivity) && graph.rhythm.hourlyActivity.length === 24
+          ? graph.rhythm.hourlyActivity
+          : new Array(24).fill(0);
+        const maxVal = Math.max(1, ...hourly);
+        sparkEl.innerHTML = "";
+        hourly.forEach((val, hour) => {
+          const bar = document.createElement("div");
+          const ratio = val / maxVal;
+          const pct = val > 0 ? Math.max(16, Math.round(ratio * 100)) : 8;
+          bar.className = "rhythm-bar" + (ratio >= 0.72 && val > 0 ? " peak" : ratio >= 0.35 && val > 0 ? " warm" : "");
+          bar.style.height = `${pct}%`;
+          bar.title = `${String(hour).padStart(2, "0")}:00 · 活跃 ${val}`;
+          sparkEl.appendChild(bar);
+        });
+      }
+
+      const restoreBtn = $("btn-restore-facts");
+      if (restoreBtn) {
+        const dc = Number(graph.dismissedCount || 0);
+        restoreBtn.style.display = dc > 0 ? "" : "none";
+        restoreBtn.textContent = `恢复已忽略 (${dc})`;
+      }
+
+      const listEl = $("graph-facts-list");
+      if (listEl) {
+        const facts = Array.isArray(graph.facts) ? graph.facts : [];
+        listEl.innerHTML = "";
+        if (facts.length === 0) {
+          const empty = document.createElement("span");
+          empty.className = "mem-maint-hint";
+          empty.textContent = "随着日常使用自动沉淀画像";
+          listEl.appendChild(empty);
+        } else {
+          for (const f of facts) {
+            const pill = document.createElement("span");
+            pill.className = "fact-pill" + (f.source === "macos_iknow" ? " src-macos" : "");
+            pill.title = `${f.evidence || ""} · 置信度 ${Math.round((f.confidence || 0.7) * 100)}%`;
+            const srcLabel = f.source === "macos_iknow" ? "macOS" : "本地";
+            pill.innerHTML = `
+              <span class="fact-pred">${escapeHtml(f.predicate)}</span>
+              <span>${escapeHtml(f.object)}</span>
+              <span class="fact-src">${srcLabel}</span>
+              <button type="button" title="忽略这条画像">×</button>
+            `;
+            pill.querySelector("button").addEventListener("click", async () => {
+              const res = await fetch(`/memory/fact?id=${encodeURIComponent(f.id)}`, { method: "DELETE" });
+              const data = await res.json();
+              if (data?.graph) renderProfileGraph(data.graph);
+              flashSaved();
+            });
+            listEl.appendChild(pill);
+          }
+        }
+      }
+    }
+
     async function loadNotebook() {
       try {
         const res = await fetch("/memory");
         const data = await res.json();
         if (data?.notebook) renderNotebook(data.notebook);
+        if (data?.graph) renderProfileGraph(data.graph);
         if (data?.cacheStats) renderCacheStats(data.cacheStats);
       } catch {}
     }

@@ -838,6 +838,25 @@ class PetPanel: NSPanel {
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
         return frameRect
     }
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if allowKeyInput && event.type == .keyDown {
+            let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
+            if mods == .command {
+                switch key {
+                case "v": if NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: self) { return true }
+                case "c": if NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: self) { return true }
+                case "x": if NSApp.sendAction(#selector(NSText.cut(_:)), to: nil, from: self) { return true }
+                case "a": if NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: self) { return true }
+                case "z": if NSApp.sendAction(Selector(("undo:")), to: nil, from: self) { return true }
+                default: break
+                }
+            } else if mods == [.command, .shift] && key == "z" {
+                if NSApp.sendAction(Selector(("redo:")), to: nil, from: self) { return true }
+            }
+        }
+        return super.performKeyEquivalent(with: event)
+    }
 }
 
 class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate {
@@ -972,6 +991,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
         }
 
         ensureBundledDaemonIfNeeded()
+        setupMainMenu()
         setupMenuBar()
         setupPanel()
         observeWorkspaceNotifications()
@@ -980,6 +1000,26 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
         setupPhysicalSensors()
         loadWebView()
         startTrackingTimers()
+        ComputerUseBridge.shared.start(daemonURL: daemonURL)
+    }
+
+    func setupMainMenu() {
+        let mainMenu = NSMenu()
+        let appItem = NSMenuItem()
+        mainMenu.addItem(appItem)
+        let editItem = NSMenuItem()
+        mainMenu.addItem(editItem)
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
+        let redoItem = editMenu.addItem(withTitle: "重做", action: Selector(("redo:")), keyEquivalent: "z")
+        redoItem.keyEquivalentModifierMask = [.command, .shift]
+        editMenu.addItem(NSMenuItem.separator())
+        editMenu.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editItem.submenu = editMenu
+        NSApp.mainMenu = mainMenu
     }
 
     func setupPhysicalSensors() {
@@ -1115,6 +1155,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        ComputerUseBridge.shared.shutdown()
         audioMeter?.stop()
         sensorHub?.stop()
         if let mon = pressureMonitor {
@@ -1440,11 +1481,18 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
     }
 
     private func activateChatPanelFocus() {
+        let keepSettingsBehind = settingsWindow?.isVisible == true && settingsWindow?.isKeyWindow == false
+        let keepReceiptBehind = receiptWindow?.isVisible == true && receiptWindow?.isKeyWindow == false
+        let keepGalleryBehind = galleryWindow?.isVisible == true && galleryWindow?.isKeyWindow == false
         panel.allowKeyInput = true
         panel.ignoresMouseEvents = false
         updatePanelLevel()
         panel.orderFrontRegardless()
-        NSApp.activate(ignoringOtherApps: true)
+        // Activate without bringing background Settings/Receipt/Gallery windows to front on Cmd+G
+        NSApp.activate()
+        if keepSettingsBehind { settingsWindow?.orderBack(nil) }
+        if keepReceiptBehind { receiptWindow?.orderBack(nil) }
+        if keepGalleryBehind { galleryWindow?.orderBack(nil) }
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(webView)
     }
@@ -2025,6 +2073,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
             self.actionRequestAX()
         case "openAudioPrivacy":
             if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture") {
+                NSWorkspace.shared.open(url)
+            }
+        case "openFdaPrivacy":
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
                 NSWorkspace.shared.open(url)
             }
         case "revealApp":

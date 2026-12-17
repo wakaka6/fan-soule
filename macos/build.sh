@@ -17,6 +17,10 @@ swiftc -O \
   -module-cache-path /tmp/fan-soule-module-cache \
   -target "${ARCH}-apple-macosx14.2" \
   "$ROOT/macos/main.swift" \
+  "$ROOT/macos/cu/AXTree.swift" \
+  "$ROOT/macos/cu/BackgroundAct.swift" \
+  "$ROOT/macos/cu/ScreenCapture.swift" \
+  "$ROOT/macos/cu/Bridge.swift" \
   -o "$MACOS_DIR/FanSoule" \
   -framework Cocoa \
   -framework WebKit \
@@ -25,7 +29,9 @@ swiftc -O \
   -framework CoreAudio \
   -framework AudioToolbox \
   -framework Accelerate \
-  -framework IOKit
+  -framework IOKit \
+  -framework ScreenCaptureKit \
+  -framework ImageIO
 
 cat > "$CONTENTS/Info.plist" << PLIST
 <?xml version="1.0" encoding="UTF-8"?>

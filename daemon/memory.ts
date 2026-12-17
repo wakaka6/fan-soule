@@ -1,8 +1,32 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ACHIEVEMENTS, COCKTAILS, GALLERY_BY_FILE, type AchievementDef } from "./bar.ts";
+import { classifyAppCategory, deriveLocalGraphFacts, type MacOsKnowledgeSnapshot } from "./iknow.ts";
 
 export type MemoryTag = "habit" | "commit" | "milestone" | "song" | "late_night" | "drink" | "user" | "diary";
+
+export type ProfileFactCategory = "routine" | "work" | "taste" | "bar" | "macos";
+export type ProfileFactSource = "local_graph" | "macos_iknow" | "llm_distill";
+
+export interface ProfileFact {
+  id: string;
+  subject: string;
+  predicate: string;
+  object: string;
+  category: ProfileFactCategory;
+  source: ProfileFactSource;
+  confidence: number;
+  evidence: string;
+  updatedAt: string;
+}
+
+export interface BehavioralRhythm {
+  hourlyActivity: number[];
+  weekdayActivity: number[];
+  musicVibes: Record<string, number>;
+  appCategories: Record<string, number>;
+  lastPulseBucket: string;
+}
 
 export interface MemoryNote {
   id: string;
@@ -66,7 +90,10 @@ export interface WineNotebook {
   };
   collection: CollectionState;
   roulette: RouletteCareerStats;
+  rhythm: BehavioralRhythm;
   profile: string[];
+  dismissedFactIds: string[];
+  macosKnowledge: MacOsKnowledgeSnapshot | null;
   maintenance: MemoryMaintenanceState;
   notes: MemoryNote[];
   recentSpoken: string[];
@@ -169,7 +196,16 @@ function createEmptyNotebook(): WineNotebook {
       bestStreak: 0,
       decisions: 0
     },
+    rhythm: {
+      hourlyActivity: new Array(24).fill(0),
+      weekdayActivity: new Array(7).fill(0),
+      musicVibes: {},
+      appCategories: {},
+      lastPulseBucket: ""
+    },
     profile: [],
+    dismissedFactIds: [],
+    macosKnowledge: null,
     maintenance: {
       lastGcDate: "",
       lastConsolidatedAt: "",
@@ -214,9 +250,26 @@ function loadNotebook(): WineNotebook {
           bestStreak: Number(parsed.roulette?.bestStreak || 0),
           decisions: Number(parsed.roulette?.decisions || 0)
         },
+        rhythm: {
+          hourlyActivity: Array.isArray(parsed.rhythm?.hourlyActivity) && parsed.rhythm.hourlyActivity.length === 24
+            ? parsed.rhythm.hourlyActivity.map((n: unknown) => Math.max(0, Number(n || 0)))
+            : new Array(24).fill(0),
+          weekdayActivity: Array.isArray(parsed.rhythm?.weekdayActivity) && parsed.rhythm.weekdayActivity.length === 7
+            ? parsed.rhythm.weekdayActivity.map((n: unknown) => Math.max(0, Number(n || 0)))
+            : new Array(7).fill(0),
+          musicVibes: parsed.rhythm?.musicVibes && typeof parsed.rhythm.musicVibes === "object" ? parsed.rhythm.musicVibes : {},
+          appCategories: parsed.rhythm?.appCategories && typeof parsed.rhythm.appCategories === "object" ? parsed.rhythm.appCategories : {},
+          lastPulseBucket: String(parsed.rhythm?.lastPulseBucket || "")
+        },
         profile: Array.isArray(parsed.profile)
           ? parsed.profile.map((x: unknown) => String(x || "").trim()).filter(Boolean).slice(0, 8)
           : [],
+        dismissedFactIds: Array.isArray(parsed.dismissedFactIds)
+          ? parsed.dismissedFactIds.map((x: unknown) => String(x || "").trim()).filter(Boolean).slice(0, 40)
+          : [],
+        macosKnowledge: parsed.macosKnowledge && typeof parsed.macosKnowledge === "object"
+          ? parsed.macosKnowledge as MacOsKnowledgeSnapshot
+          : null,
         maintenance: {
           lastGcDate: String(parsed.maintenance?.lastGcDate || ""),
           lastConsolidatedAt: String(parsed.maintenance?.lastConsolidatedAt || ""),
@@ -335,6 +388,79 @@ export function deleteProfileItem(index: number): boolean {
   notebook.profile.splice(index, 1);
   scheduleSave();
   return true;
+}
+
+export function recordRhythmPulse(opts: { app?: string; musicVibe?: string } = {}) {
+  const now = new Date();
+  const h = now.getHours();
+  const wd = now.getDay();
+  const tenMinSlot = Math.floor(now.getMinutes() / 10);
+  const bucketKey = `${todayStr(now)}-${h}-${tenMinSlot}`;
+
+  if (notebook.rhythm.lastPulseBucket !== bucketKey) {
+    notebook.rhythm.lastPulseBucket = bucketKey;
+    notebook.rhythm.hourlyActivity[h] = (notebook.rhythm.hourlyActivity[h] || 0) + 1;
+    notebook.rhythm.weekdayActivity[wd] = (notebook.rhythm.weekdayActivity[wd] || 0) + 1;
+  }
+
+  if (opts.app && !isNoiseApp(opts.app)) {
+    const cat = classifyAppCategory(opts.app);
+    notebook.rhythm.appCategories[cat] = (notebook.rhythm.appCategories[cat] || 0) + 1;
+  }
+
+  if (opts.musicVibe) {
+    const vibe = opts.musicVibe.trim().toLowerCase().slice(0, 20);
+    if (vibe) {
+      notebook.rhythm.musicVibes[vibe] = (notebook.rhythm.musicVibes[vibe] || 0) + 1;
+    }
+  }
+  scheduleSave();
+}
+
+export function setMacOsKnowledgeSnapshot(snap: MacOsKnowledgeSnapshot | null) {
+  notebook.macosKnowledge = snap;
+  scheduleSave();
+}
+
+export function dismissProfileFact(factId: string): boolean {
+  const clean = factId.trim();
+  if (!clean) return false;
+  if (!notebook.dismissedFactIds.includes(clean)) {
+    notebook.dismissedFactIds.push(clean);
+    notebook.dismissedFactIds = notebook.dismissedFactIds.slice(-40);
+    scheduleSave();
+    return true;
+  }
+  return false;
+}
+
+export function restoreDismissedProfileFacts(): number {
+  const prev = notebook.dismissedFactIds.length;
+  if (prev === 0) return 0;
+  notebook.dismissedFactIds = [];
+  scheduleSave();
+  return prev;
+}
+
+export function getUnifiedProfileGraph(includeMacOs: boolean): {
+  facts: ProfileFact[];
+  rhythm: BehavioralRhythm;
+  macos: MacOsKnowledgeSnapshot | null;
+  dismissedCount: number;
+} {
+  touchToday();
+  const dismissed = new Set(notebook.dismissedFactIds || []);
+  const localFacts = deriveLocalGraphFacts(notebook);
+  const macFacts = includeMacOs && notebook.macosKnowledge?.status === "granted"
+    ? (notebook.macosKnowledge.facts || [])
+    : [];
+  const merged = [...localFacts, ...macFacts].filter((f) => !dismissed.has(f.id));
+  return {
+    facts: merged,
+    rhythm: notebook.rhythm,
+    macos: includeMacOs ? notebook.macosKnowledge : null,
+    dismissedCount: notebook.dismissedFactIds.length
+  };
 }
 
 // Deterministic daily/on-demand Memory Garbage Collection:
@@ -552,10 +678,11 @@ export function recordFocusedApp(appName: string) {
   if (!name || isNoiseApp(name)) return;
   touchToday();
   notebook.habits.recentApps[name] = (notebook.habits.recentApps[name] || 0) + 1;
+  recordRhythmPulse({ app: name });
   scheduleSave();
 }
 
-export function recordSongPlay(title: string, artist: string) {
+export function recordSongPlay(title: string, artist: string, vibe?: string) {
   const cleanTitle = title.trim().slice(0, 48);
   const cleanArtist = artist.trim().slice(0, 36);
   if (!cleanTitle) return;
@@ -584,6 +711,7 @@ export function recordSongPlay(title: string, artist: string) {
   }
   notebook.habits.favoriteSongs.sort((a, b) => b.plays - a.plays || b.lastPlayed.localeCompare(a.lastPlayed));
   notebook.habits.favoriteSongs = notebook.habits.favoriteSongs.slice(0, 15);
+  recordRhythmPulse({ musicVibe: vibe });
   scheduleSave();
 }
 
@@ -785,6 +913,19 @@ export function buildSessionMemorySnapshot(): string {
   const favSongs = notebook.habits.favoriteSongs.slice(0, 2).map((x) => `《${x.title}》(${x.plays}次)`);
   if (favSongs.length > 0) {
     parts.push(`常听歌曲：${favSongs.join("、")}。`);
+  }
+
+  const dismissed = new Set(notebook.dismissedFactIds || []);
+  const graphFacts = [
+    ...deriveLocalGraphFacts(notebook),
+    ...(notebook.macosKnowledge?.status === "granted" ? (notebook.macosKnowledge.facts || []) : [])
+  ].filter((f) => !dismissed.has(f.id));
+
+  if (graphFacts.length > 0) {
+    parts.push(
+      "达令行为知识图谱（实时推断）：\n" +
+      graphFacts.slice(0, 7).map((f) => `- ${f.predicate}：${f.object}（${f.evidence}）`).join("\n")
+    );
   }
 
   if (notebook.profile.length > 0) {

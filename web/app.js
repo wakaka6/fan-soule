@@ -455,6 +455,12 @@
     });
   }
 
+  function hideBubble() {
+    clearTimeout(bubbleTimer);
+    bubble?.classList.add("hidden");
+    bubbleVisible = false;
+  }
+
   function applyState(snap) {
     const prevMood = state.mood;
     const prevGif = state.gif;
@@ -523,6 +529,10 @@
         hostSettingsSynced = true;
         postBridge({ type: "applySettings", settings: state.settings });
       }
+    }
+
+    if (snap.computerUse) {
+      renderComputerUseState(snap.computerUse);
     }
 
     // Only touch src when changed (or force Frame-0 restart for new one-shot sequences!)
@@ -1911,6 +1921,9 @@
       "#music-pill:not(.hidden)",
       "#timer-pill:not(.hidden)",
       "#jump-pill:not(.hidden)",
+      "#cu-status-pill:not(.hidden)",
+      "#cu-confirm-card:not(.hidden)",
+      "#answer-card:not(.hidden)",
       "#chat-bar:not(.hidden)",
       "#ethanol-card:not(.hidden)",
       "#dance-tv:not(.hidden)",
@@ -2597,11 +2610,94 @@
     return "fan_31.gif";
   }
 
-  function showSpotlightReply(text, isError = false) {
+  const answerCard = $("answer-card");
+  const answerCardBody = $("answer-card-body");
+  const answerCardTrace = $("answer-card-trace");
+  const btnAcCopy = $("btn-ac-copy");
+  const btnAcFollowup = $("btn-ac-followup");
+  const btnAcClose = $("btn-ac-close");
+  const spotlightCardTools = $("spotlight-card-tools");
+  const spotlightBubbleTrace = $("spotlight-bubble-trace");
+  const btnSpotlightCopy = $("btn-spotlight-copy");
+  let lastAnswerCardRawText = "";
+  let lastAnswerCardActions = [];
+  let lastSpotlightRawText = "";
+
+  if (answerCardBody) window.FanAnswerCard?.bindCardLinks(answerCardBody);
+  if (spotlightBubbleText) window.FanAnswerCard?.bindCardLinks(spotlightBubbleText);
+
+  function hideAnswerCard() {
+    answerCard?.classList.add("hidden");
+    reportHitRects(true);
+  }
+
+  function showAnswerCard(text, toolActions = []) {
+    if (!answerCard || !answerCardBody) {
+      showBubble(text, "success", 7500);
+      return;
+    }
+    hideBubble();
+    lastAnswerCardRawText = String(text || "");
+    lastAnswerCardActions = Array.isArray(toolActions) ? toolActions : [];
+    answerCardBody.innerHTML = window.FanAnswerCard
+      ? window.FanAnswerCard.renderMarkdownLite(lastAnswerCardRawText)
+      : lastAnswerCardRawText;
+    if (answerCardTrace) {
+      answerCardTrace.innerHTML = "";
+    }
+    answerCard.classList.remove("hidden");
+    summonPeekPopout(9000);
+    syncOverlayPlacement();
+    requestAnimationFrame(() => {
+      syncOverlayPlacement();
+      reportHitRects(true);
+    });
+  }
+
+  btnAcCopy?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    void window.FanAnswerCard?.copyPlainText(lastAnswerCardRawText, btnAcCopy);
+  });
+  btnAcClose?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    hideAnswerCard();
+  });
+  btnAcFollowup?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (state.settings?.chatSpotlight) {
+      openChatSpotlight();
+      if (lastAnswerCardRawText) {
+        showSpotlightReply(lastAnswerCardRawText, false, lastAnswerCardActions);
+      }
+      hideAnswerCard();
+    } else {
+      openChatBar();
+    }
+  });
+  btnSpotlightCopy?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    void window.FanAnswerCard?.copyPlainText(lastSpotlightRawText, btnSpotlightCopy);
+  });
+
+  function showSpotlightReply(text, isError = false, toolActions = []) {
     if (!chatSpotlightOpen || !spotlightBubble || !spotlightBubbleText) return;
     spotlightBusy = false;
     spotlightBubble.classList.remove("thinking");
-    spotlightBubbleText.textContent = text;
+    lastSpotlightRawText = String(text || "");
+    const useRich = !isError && Boolean(window.FanAnswerCard?.shouldUseAnswerCard(lastSpotlightRawText, toolActions));
+    spotlightBubble.classList.toggle("rich-card", useRich);
+    spotlightCardTools?.classList.toggle("hidden", !useRich);
+    if (useRich && window.FanAnswerCard) {
+      spotlightBubbleText.innerHTML = window.FanAnswerCard.renderMarkdownLite(lastSpotlightRawText);
+      if (spotlightBubbleTrace) {
+        spotlightBubbleTrace.innerHTML = window.FanAnswerCard.renderTraceHtml(toolActions);
+      }
+      clearSpotlightAutoClose(); // Never auto-close while the user is reading a rich summary!
+    } else {
+      spotlightBubbleText.textContent = lastSpotlightRawText;
+      if (spotlightBubbleTrace) spotlightBubbleTrace.innerHTML = "";
+      scheduleSpotlightAutoClose(6500);
+    }
     if (spotlightInput) {
       spotlightInput.disabled = false;
       spotlightInput.focus();
@@ -2612,7 +2708,6 @@
     }
     bounceSpotlightHero();
     reportHitRects(true);
-    scheduleSpotlightAutoClose(6500);
   }
 
   function revealChatSpotlightReady() {
@@ -2654,7 +2749,9 @@
       spotlightSprite.src = `/assets/gifs/${pickSpotlightGreetingGif()}`;
     }
     if (spotlightBubble && spotlightBubbleText) {
-      spotlightBubble.classList.remove("thinking");
+      spotlightBubble.classList.remove("thinking", "rich-card");
+      spotlightCardTools?.classList.add("hidden");
+      if (spotlightBubbleTrace) spotlightBubbleTrace.innerHTML = "";
       spotlightBubbleText.textContent = state.bac >= 60
         ? "嗝～达令突然把我拉到屏幕正中间，是想说什么悄悄话嘛？"
         : "达令叫我？说吧，醺儿正看着你呢♪";
@@ -2757,6 +2854,9 @@
       spotlightInput.disabled = true;
       if (btnSpotlightSend) btnSpotlightSend.disabled = true;
       if (spotlightBubble && spotlightBubbleText) {
+        spotlightBubble.classList.remove("rich-card");
+        spotlightCardTools?.classList.add("hidden");
+        if (spotlightBubbleTrace) spotlightBubbleTrace.innerHTML = "";
         spotlightBubble.classList.add("thinking");
         spotlightBubbleText.textContent = "醺儿正在想怎么回你…";
       }
@@ -2774,9 +2874,9 @@
         if (!data?.ok) {
           showSpotlightReply(data?.error ? `没听清：${data.error}` : "唔，脑子喝迷糊了一下，达令再说一遍嘛～", true);
         } else if ((data.line || data.reply) && spotlightBusy) {
-          showSpotlightReply(data.line || data.reply, false);
+          showSpotlightReply(data.line || data.reply, false, data.toolActions || []);
         } else if (spotlightBusy) {
-          showSpotlightReply("收到啦，达令♪", false);
+          showSpotlightReply("收到啦，达令♪", false, data.toolActions || []);
         }
       } catch {
         if (chatSpotlightOpen) {
@@ -3372,6 +3472,17 @@
           if (barOpen && typeof msg.state.bac === "number") {
             renderBarBac(msg.state.bac);
           }
+        } else if (msg.type === "chat_reply" && msg.text) {
+          const actions = Array.isArray(msg.toolActions) ? msg.toolActions : [];
+          if (barOpen && barSpeechText) {
+            barSpeechText.textContent = msg.text;
+          } else if (chatSpotlightOpen && spotlightBubbleText) {
+            showSpotlightReply(msg.text, false, actions);
+          } else if (window.FanAnswerCard?.shouldUseAnswerCard(msg.text, actions)) {
+            showAnswerCard(msg.text, actions);
+          } else {
+            showBubble(msg.text, msg.tone || "success", 6000);
+          }
         } else if (msg.type === "bubble") {
           if (barOpen && barSpeechText && msg.text) {
             barSpeechText.textContent = msg.text;
@@ -3391,6 +3502,8 @@
           if (msg.window === "roulette") void openBarStage();
           else if (msg.window === "gallery") postBridge({ type: "openGallery" });
           else if (msg.window === "receipt") postBridge({ type: "openReceipt" });
+        } else if (msg.type === "cu_state" && msg.state) {
+          renderComputerUseState(msg.state);
         } else if (msg.type === "focus_window" && msg.target) {
           postBridge({ type: "focusWindow", target: msg.target });
         }
@@ -3405,6 +3518,92 @@
       ws.close();
     };
   }
+
+  const cuStatusPill = $("cu-status-pill");
+  const cuStatusText = $("cu-status-text");
+  const btnCuStop = $("btn-cu-stop");
+  const cuConfirmCard = $("cu-confirm-card");
+  const cuConfirmApp = $("cu-confirm-app");
+  const cuConfirmSummary = $("cu-confirm-summary");
+  const cuConfirmReason = $("cu-confirm-reason");
+  const btnCuAllow = $("btn-cu-allow");
+  const btnCuDeny = $("btn-cu-deny");
+  let activeCuConfirmId = null;
+
+  function renderComputerUseState(cu) {
+    if (!cu) return;
+    const isRunning = Boolean(cu.enabled && (cu.busy || cu.runActive) && cu.stepLabel && !cu.pendingConfirm);
+    if (cuStatusPill && cuStatusText) {
+      cuStatusPill.classList.toggle("hidden", !isRunning || chatSpotlightOpen);
+      if (isRunning) cuStatusText.textContent = cu.stepLabel;
+    }
+    // Live-stream step progress straight inside Spotlight while waiting for a multi-step Computer Use task!
+    if (chatSpotlightOpen && spotlightBusy && spotlightBubble && spotlightBubbleText && isRunning) {
+      spotlightBubble.classList.remove("thinking");
+      spotlightBubble.classList.add("rich-card");
+      spotlightCardTools?.classList.add("hidden");
+      const esc = (s) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      const recent = Array.isArray(cu.steps) ? cu.steps : [];
+      const rows = recent
+        .map((st, idx) => `<div>${idx + 1}. ${st.ok ? "✓" : "✗"} ${esc(st.label)}${typeof st.ms === "number" ? ` (${st.ms}ms)` : ""}</div>`)
+        .join("");
+      spotlightBubbleText.innerHTML =
+        `<div class="cu-live-head"><span>🟣 ${esc(cu.stepLabel)}</span><button id="btn-spotlight-abort" class="ac-btn" type="button">■ 急停 (双击Esc)</button></div>` +
+        (rows ? `<div class="cu-live-steps">${rows}</div>` : `<div class="cu-live-steps">纯后台运行中，不抢鼠标焦点…</div>`);
+      $("btn-spotlight-abort")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        void fetch("/computer/abort", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ reason: "spotlight_stop" })
+        }).catch(() => {});
+      });
+    }
+    if (cuConfirmCard) {
+      const p = cu.pendingConfirm || null;
+      activeCuConfirmId = p ? p.id : null;
+      cuConfirmCard.classList.toggle("hidden", !p);
+      if (p) {
+        if (cuConfirmApp) cuConfirmApp.textContent = p.app || "桌面";
+        if (cuConfirmSummary) cuConfirmSummary.textContent = p.summary || p.action || "";
+        if (cuConfirmReason) cuConfirmReason.textContent = p.reason || "";
+      }
+    }
+    syncOverlayPlacement();
+    reportHitRects(true);
+  }
+
+  btnCuStop?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    void fetch("/computer/abort", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason: "pill_stop" })
+    }).catch(() => {});
+  });
+
+  function sendCuConfirmDecision(allow) {
+    if (!activeCuConfirmId) return;
+    const id = activeCuConfirmId;
+    activeCuConfirmId = null;
+    cuConfirmCard?.classList.add("hidden");
+    reportHitRects(true);
+    void fetch("/computer/confirm", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, allow })
+    }).catch(() => {});
+  }
+
+  btnCuAllow?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    sendCuConfirmDecision(true);
+  });
+
+  btnCuDeny?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    sendCuConfirmDecision(false);
+  });
 
   window.addEventListener("resize", () => {
     if (!life.dragging && life.patrolState === "rest" && isWidePatrolMode() && typeof life.preferredXRatio === "number") {

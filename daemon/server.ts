@@ -18,8 +18,10 @@ import {
   clearMemoryNotes,
   deleteMemoryNote,
   deleteProfileItem,
+  dismissProfileFact,
   evaluateAchievements,
   getNotebook,
+  getUnifiedProfileGraph,
   recordCocktailOrder,
   recordCommit,
   recordDrink,
@@ -35,8 +37,11 @@ import {
   recordSoberUp,
   recordSongPlay,
   recordSpokenLine,
+  restoreDismissedProfileFacts,
+  setMacOsKnowledgeSnapshot,
   unlockAllGalleryGifs
 } from "./memory.ts";
+import { scanMacOsKnowledgeGraph } from "./iknow.ts";
 import {
   ACHIEVEMENTS,
   COCKTAILS,
@@ -67,6 +72,11 @@ import {
   executeTool,
   type ToolPorts
 } from "./tools.ts";
+import {
+  ComputerRuntime,
+  type ComputerHostTransport,
+  type ComputerUiState
+} from "./computer.ts";
 import {
   chatWithTools,
   consolidateMemoryNotebook,
@@ -122,7 +132,12 @@ export interface UserSettings {
   llmModel: string;
   llmBaseUrl: string;
   llmApiKey: string;
+  computerUseEnabled: boolean;
+  computerUseModel: string;
+  computerUseBaseUrl: string;
+  computerUseApiKey: string;
   chatSpotlight: boolean;
+  macosKnowledgeGraphEnabled: boolean;
   bubblesEnabled: boolean;
   hideFromScreenShare: boolean;
   systemAlertsEnabled: boolean;
@@ -162,7 +177,12 @@ const DEFAULT_SETTINGS: UserSettings = {
   llmModel: "auto/claude-haiku-5-5",
   llmBaseUrl: "",
   llmApiKey: "",
+  computerUseEnabled: false,
+  computerUseModel: "",
+  computerUseBaseUrl: "",
+  computerUseApiKey: "",
   chatSpotlight: true,
+  macosKnowledgeGraphEnabled: false,
   bubblesEnabled: true,
   hideFromScreenShare: true,
   systemAlertsEnabled: true,
@@ -274,7 +294,14 @@ function saveUserSettings(patch: Partial<UserSettings>): UserSettings {
   next.llmModel = String(next.llmModel ?? DEFAULT_SETTINGS.llmModel).trim() || DEFAULT_SETTINGS.llmModel;
   next.llmBaseUrl = String(next.llmBaseUrl ?? "").trim();
   next.llmApiKey = String(next.llmApiKey ?? "").trim();
+  const prevCuEnabled = userSettings.computerUseEnabled;
+  next.computerUseEnabled = next.computerUseEnabled === true;
+  next.computerUseModel = String(next.computerUseModel ?? "").trim();
+  next.computerUseBaseUrl = String(next.computerUseBaseUrl ?? "").trim();
+  next.computerUseApiKey = String(next.computerUseApiKey ?? "").trim();
   next.chatSpotlight = next.chatSpotlight !== false;
+  const prevMacGraph = Boolean(userSettings?.macosKnowledgeGraphEnabled);
+  next.macosKnowledgeGraphEnabled = next.macosKnowledgeGraphEnabled === true;
   next.autoCheckUpdates = next.autoCheckUpdates !== false;
   next.bossHotkey = typeof next.bossHotkey === "string"
     ? next.bossHotkey.trim().slice(0, 40)
@@ -302,7 +329,18 @@ function saveUserSettings(patch: Partial<UserSettings>): UserSettings {
   }
   userSettings = next;
   musicEnabled = next.musicEnabled;
+  if (next.macosKnowledgeGraphEnabled !== prevMacGraph) {
+    if (next.macosKnowledgeGraphEnabled) {
+      setMacOsKnowledgeSnapshot(scanMacOsKnowledgeGraph());
+    } else {
+      setMacOsKnowledgeSnapshot(null);
+    }
+    resetLlmSession();
+  }
   fs.writeFileSync(USER_SETTINGS_PATH, JSON.stringify(next, null, 2), "utf8");
+  if (typeof computerRuntime !== "undefined" && next.computerUseEnabled !== prevCuEnabled) {
+    void computerRuntime.setEnabled(next.computerUseEnabled);
+  }
   return next;
 }
 
@@ -407,10 +445,47 @@ interface PetSnapshot {
     hasUpdate: boolean;
     status: string;
   };
+  computerUse: ComputerUiState;
   settings: UserSettings;
 }
 
-const clients = new Set<ServerWebSocket<unknown>>();
+type WsRole = { role: "ui" | "host" };
+const clients = new Set<ServerWebSocket<WsRole>>();
+let hostWs: ServerWebSocket<WsRole> | null = null;
+let hostRpcSeq = 0;
+const hostPendingRpc = new Map<
+  string,
+  { resolve: (res: { ok: boolean; data?: any; error?: string }) => void; timer: ReturnType<typeof setTimeout> }
+>();
+
+const hostTransport: ComputerHostTransport = {
+  isConnected: () => Boolean(hostWs),
+  call: (method, params, timeoutMs = 4000) => {
+    if (!hostWs) {
+      return Promise.resolve({ ok: false, error: "host_disconnected" });
+    }
+    const id = `cu_${++hostRpcSeq}`;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        hostPendingRpc.delete(id);
+        resolve({ ok: false, error: "host_timeout" });
+      }, timeoutMs);
+      hostPendingRpc.set(id, { resolve, timer });
+      try {
+        hostWs!.send(JSON.stringify({ type: method, id, params }));
+      } catch (err) {
+        clearTimeout(timer);
+        hostPendingRpc.delete(id);
+        resolve({ ok: false, error: String(err) });
+      }
+    });
+  }
+};
+
+const computerRuntime = new ComputerRuntime(hostTransport, (cuState) => {
+  broadcast({ type: "cu_state", state: cuState });
+});
+void computerRuntime.setEnabled(Boolean(userSettings.computerUseEnabled));
 const agents = new Map<string, AgentRecord>();
 const lastHerdrCompletionSeq = new Map<string, number>();
 
@@ -1135,6 +1210,7 @@ function makeToolPorts(): ToolPorts {
         return { ok: true, summary: `已切回 ${jt.label}` };
       }
     },
+    computer: computerRuntime,
     pet: {
       perform: (action) => {
         if (action === "drink") {
@@ -1303,6 +1379,16 @@ function getLlmConfig(): LlmConfig {
     baseUrl: String(userSettings.llmBaseUrl || ""),
     apiKey: String(userSettings.llmApiKey || ""),
     model: String(userSettings.llmModel || "auto/claude-haiku-5-5"),
+    magpieUrl: magpieStatus.gatewayUrl || "http://127.0.0.1:3425"
+  };
+}
+
+function getComputerUseLlmConfig(): LlmConfig {
+  return {
+    enabled: Boolean(userSettings.llmEnabled && userSettings.computerUseEnabled),
+    baseUrl: String(userSettings.computerUseBaseUrl || userSettings.llmBaseUrl || ""),
+    apiKey: String(userSettings.computerUseApiKey || userSettings.llmApiKey || ""),
+    model: String(userSettings.computerUseModel || userSettings.llmModel || "auto/claude-haiku-5-5"),
     magpieUrl: magpieStatus.gatewayUrl || "http://127.0.0.1:3425"
   };
 }
@@ -1697,6 +1783,7 @@ function buildSnapshot(): PetSnapshot {
         status: u.status
       };
     })(),
+    computerUse: computerRuntime.getUiState(),
     settings: userSettings
   };
 }
@@ -2929,7 +3016,8 @@ function announceTrackIfChanged(info: NowPlayingInfo, isMock = false, resumedFro
   if (key === lastAnnouncedTrack) return;
   lastAnnouncedTrack = key;
   if (!isMock) {
-    recordSongPlay(info.title, info.artist);
+    const trackMood = classifyTrack(info);
+    recordSongPlay(info.title, info.artist, trackMood.vibe);
     ensureTodayStats();
     const sk = `${info.title}||${info.artist}`;
     dailyStats.songs[sk] = {
@@ -3733,7 +3821,12 @@ const server = Bun.serve({
     const url = new URL(req.url);
 
     if (url.pathname === "/ws") {
-      if (srv.upgrade(req)) return undefined;
+      if (srv.upgrade(req, { data: { role: "ui" as const } })) return undefined;
+      return new Response("Upgrade failed", { status: 400 });
+    }
+
+    if (url.pathname === "/host-ws") {
+      if (srv.upgrade(req, { data: { role: "host" as const } })) return undefined;
       return new Response("Upgrade failed", { status: 400 });
     }
 
@@ -3884,7 +3977,12 @@ const server = Bun.serve({
     }
 
     if (url.pathname === "/memory" && req.method === "GET") {
-      return Response.json({ ok: true, notebook: getNotebook(), cacheStats: getLlmCacheStats() });
+      return Response.json({
+        ok: true,
+        notebook: getNotebook(),
+        graph: getUnifiedProfileGraph(userSettings.macosKnowledgeGraphEnabled),
+        cacheStats: getLlmCacheStats()
+      });
     }
 
     if (url.pathname === "/memory/note" && req.method === "POST") {
@@ -3961,7 +4059,52 @@ const server = Bun.serve({
       const idx = Number(url.searchParams.get("index"));
       const deleted = deleteProfileItem(idx);
       if (deleted) resetLlmSession();
-      return Response.json({ ok: deleted, notebook: getNotebook(), cacheStats: getLlmCacheStats() });
+      return Response.json({
+        ok: deleted,
+        notebook: getNotebook(),
+        graph: getUnifiedProfileGraph(userSettings.macosKnowledgeGraphEnabled),
+        cacheStats: getLlmCacheStats()
+      });
+    }
+
+    if (url.pathname === "/memory/iknow/sync" && req.method === "POST") {
+      if (userSettings.macosKnowledgeGraphEnabled) {
+        const snap = scanMacOsKnowledgeGraph();
+        setMacOsKnowledgeSnapshot(snap);
+        resetLlmSession();
+      } else {
+        setMacOsKnowledgeSnapshot(null);
+      }
+      return Response.json({
+        ok: true,
+        notebook: getNotebook(),
+        graph: getUnifiedProfileGraph(userSettings.macosKnowledgeGraphEnabled),
+        cacheStats: getLlmCacheStats()
+      });
+    }
+
+    if (url.pathname === "/memory/fact" && req.method === "DELETE") {
+      const id = url.searchParams.get("id") || "";
+      const dismissed = dismissProfileFact(id);
+      if (dismissed) resetLlmSession();
+      return Response.json({
+        ok: dismissed,
+        notebook: getNotebook(),
+        graph: getUnifiedProfileGraph(userSettings.macosKnowledgeGraphEnabled),
+        cacheStats: getLlmCacheStats()
+      });
+    }
+
+    if (url.pathname === "/memory/fact/restore" && req.method === "POST") {
+      const restored = restoreDismissedProfileFacts();
+      if (restored > 0) resetLlmSession();
+      return Response.json({
+        ok: true,
+        restored,
+        notebook: getNotebook(),
+        graph: getUnifiedProfileGraph(userSettings.macosKnowledgeGraphEnabled),
+        cacheStats: getLlmCacheStats()
+      });
     }
 
     if (url.pathname === "/llm/stats" && req.method === "GET") {
@@ -4101,11 +4244,28 @@ const server = Bun.serve({
           },
           text,
           (toolName, toolArgs) => executeTool(toolName, toolArgs, ports),
-          durable
+          durable,
+          {
+            enabled: Boolean(userSettings.computerUseEnabled),
+            cfg: getComputerUseLlmConfig(),
+            isAborted: () => computerRuntime.isAborted(),
+            beginRun: () => computerRuntime.beginRun(),
+            endRun: () => computerRuntime.endRun()
+          }
         );
 
         if (result.ok && result.line) {
-          broadcast({ type: "bubble", text: result.line, tone: "success", durationMs: 6000 });
+          const compactActions = (result.toolActions || []).map((a) => ({
+            name: a.name,
+            ok: a.ok,
+            summary: String(a.summary || "").split("\n")[0].slice(0, 140)
+          }));
+          broadcast({
+            type: "chat_reply",
+            text: result.line,
+            toolActions: compactActions,
+            tone: "success"
+          });
         }
         return Response.json({ ...result, reply: result.line, cacheStats: getLlmCacheStats() });
       } catch (err) {
@@ -4376,7 +4536,21 @@ const server = Bun.serve({
       return serveFile(path.join(WEB_DIR, "index.html"));
     }
 
-    if (url.pathname === "/style.css" || url.pathname === "/app.js" || url.pathname === "/gif-player.js") {
+    if (url.pathname === "/open-url" && req.method === "POST") {
+      try {
+        const body = await req.json();
+        const raw = String(body?.url || "").trim();
+        if (!/^https?:\/\/\S+$/i.test(raw)) {
+          return Response.json({ ok: false, error: "invalid url" }, { status: 400 });
+        }
+        Bun.spawn(["open", raw], { stdout: "ignore", stderr: "ignore" });
+        return Response.json({ ok: true });
+      } catch (err) {
+        return Response.json({ ok: false, error: String(err) }, { status: 400 });
+      }
+    }
+
+    if (url.pathname === "/style.css" || url.pathname === "/app.js" || url.pathname === "/gif-player.js" || url.pathname === "/answer-card.js") {
       return serveFile(path.join(WEB_DIR, url.pathname.slice(1)));
     }
 
@@ -4385,10 +4559,59 @@ const server = Bun.serve({
       return serveFile(path.join(ASSETS_DIR, rel));
     }
 
+    // Computer Use local API (shared by built-in pet UI & future external agent / MCP adapters)
+    if (url.pathname === "/computer/status" && req.method === "GET") {
+      return Response.json(await computerRuntime.status());
+    }
+
+    if (url.pathname === "/computer/observe" && req.method === "POST") {
+      const body = await req.json().catch(() => ({}));
+      const res = await computerRuntime.observe({
+        app: typeof body?.app === "string" ? body.app : undefined,
+        with_screenshot: body?.with_screenshot === true,
+        limit: typeof body?.limit === "number" ? body.limit : 80
+      });
+      return Response.json(res);
+    }
+
+    if (url.pathname === "/computer/act" && req.method === "POST") {
+      const body = await req.json().catch(() => ({}));
+      const res = await computerRuntime.act(body || {});
+      return Response.json(res);
+    }
+
+    if (url.pathname === "/computer/confirm" && req.method === "POST") {
+      const body = await req.json().catch(() => ({}));
+      const id = String(body?.id || "");
+      const allow = body?.allow === true || body?.decision === "allow";
+      const ok = computerRuntime.resolveConfirmation(id, allow);
+      return Response.json({ ok });
+    }
+
+    if (url.pathname === "/computer/abort" && req.method === "POST") {
+      const body = await req.json().catch(() => ({}));
+      const res = await computerRuntime.abort(String(body?.reason || "api_stop"));
+      return Response.json(res);
+    }
+
+    if (url.pathname === "/computer/bench" && req.method === "POST") {
+      const body = await req.json().catch(() => ({}));
+      const res = await computerRuntime.bench(
+        typeof body?.rounds === "number" ? body.rounds : 15,
+        typeof body?.app === "string" ? body.app : undefined
+      );
+      return Response.json(res);
+    }
+
     return new Response("Not Found", { status: 404 });
   },
   websocket: {
-    open(ws) {
+    open(ws: ServerWebSocket<WsRole>) {
+      if (ws.data?.role === "host") {
+        hostWs = ws;
+        computerRuntime.onHostConnected();
+        return;
+      }
       clients.add(ws);
       if (!seqTimer && !wiggleActive && currentMood.startsWith("idle_")) {
         playSequence([{ mood: "idle_sober", gif: "fan_31.gif", durationMs: 780, oneShot: true }]);
@@ -4397,10 +4620,45 @@ const server = Bun.serve({
       }
       speakLiving("刚在屏幕边迎候达令上线", "像万魔殿的酒之恶魔见到最爱的达令一样甜俏打招呼，可结合当前时段或小酒本记忆", greetForTimeOfDay(), "normal", 5000);
     },
-    close(ws) {
+    close(ws: ServerWebSocket<WsRole>) {
+      if (ws.data?.role === "host") {
+        if (hostWs === ws) hostWs = null;
+        for (const [id, pending] of hostPendingRpc.entries()) {
+          clearTimeout(pending.timer);
+          pending.resolve({ ok: false, error: "host_disconnected" });
+          hostPendingRpc.delete(id);
+        }
+        computerRuntime.onHostDisconnected();
+        return;
+      }
       clients.delete(ws);
     },
-    message() {}
+    message(ws: ServerWebSocket<WsRole>, raw) {
+      if (ws.data?.role !== "host") return;
+      try {
+        const text = typeof raw === "string" ? raw : Buffer.from(raw as Uint8Array).toString("utf8");
+        const msg = JSON.parse(text);
+        if (msg?.type === "cu_res" && msg?.id) {
+          const pending = hostPendingRpc.get(String(msg.id));
+          if (pending) {
+            clearTimeout(pending.timer);
+            hostPendingRpc.delete(String(msg.id));
+            pending.resolve({ ok: Boolean(msg.ok), data: msg.data, error: msg.error });
+          }
+          return;
+        }
+        if (msg?.type === "cu_abort") {
+          computerRuntime.onHostAbort(String(msg.reason || "double_escape"), typeof msg.elapsedMs === "number" ? msg.elapsedMs : undefined);
+          broadcast({ type: "bubble", text: "收到双击 Esc，立刻停手啦♪", tone: "normal", durationMs: 3200 });
+          return;
+        }
+        if (msg?.type === "cu_hello") {
+          computerRuntime.onHostConnected();
+        }
+      } catch {
+        // ignore malformed frame
+      }
+    }
   }
 });
 

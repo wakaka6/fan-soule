@@ -47,6 +47,39 @@
           <button id="btn-jump-dismiss" class="timer-cancel" type="button" title="忽略">×</button>
         </div>
 
+        <div id="cu-status-pill" class="hidden hit-target" title="正在后台操作桌面 · 双击 Esc 随时急停">
+          <span class="cu-dot" aria-hidden="true"></span>
+          <span id="cu-status-text">后台操控中…</span>
+          <span class="cu-hint">双击Esc停</span>
+          <button id="btn-cu-stop" class="cu-stop-btn" type="button" title="立即停止">■</button>
+        </div>
+
+        <div id="cu-confirm-card" class="hidden hit-target" role="dialog" aria-label="敏感操作确认">
+          <div class="cu-confirm-head">
+            <span class="cu-confirm-badge">⚠️ 敏感操作确认</span>
+            <span id="cu-confirm-app" class="cu-confirm-app"></span>
+          </div>
+          <div id="cu-confirm-summary" class="cu-confirm-summary"></div>
+          <div id="cu-confirm-reason" class="cu-confirm-reason"></div>
+          <div class="cu-confirm-actions">
+            <button id="btn-cu-allow" class="cu-btn-allow" type="button">✓ 允许</button>
+            <button id="btn-cu-deny" class="cu-btn-deny" type="button">× 拒绝</button>
+          </div>
+        </div>
+
+        <div id="answer-card" class="hidden hit-target" role="region" aria-label="醺儿汇报卡">
+          <div class="ac-head">
+            <span class="ac-title">🍷 醺儿汇报</span>
+            <div class="ac-actions">
+              <button id="btn-ac-copy" class="ac-btn" type="button" title="复制全文">复制</button>
+              <button id="btn-ac-followup" class="ac-btn" type="button" title="居中展开完整卡片并继续追问">展开</button>
+              <button id="btn-ac-close" class="ac-btn ac-close" type="button" title="关闭 (Esc)">×</button>
+            </div>
+          </div>
+          <div id="answer-card-body" class="ac-body"></div>
+          <div id="answer-card-trace"></div>
+        </div>
+
         <form id="chat-bar" class="hidden hit-target" autocomplete="off">
           <input id="chat-input" type="text" maxlength="220" placeholder="跟醺儿说一句…（定倒计时/切歌/记事/闲聊）" />
           <button id="btn-chat-send" type="submit" title="发送 (Enter)">↵</button>
@@ -112,7 +145,12 @@
   <!-- Center-Screen Full-Body Chat Spotlight (opt-in via Settings, off by default) -->
   <div id="chat-spotlight" class="hidden">
     <div id="spotlight-bubble" class="hit-target">
-      <span id="spotlight-bubble-text">达令叫我？说吧，醺儿正看着你呢♪</span>
+      <div id="spotlight-card-tools" class="ac-spotlight-tools hidden">
+        <span class="ac-spotlight-tag">🍷 醺儿汇报</span>
+        <button id="btn-spotlight-copy" class="ac-btn" type="button" title="复制全文">复制</button>
+      </div>
+      <div id="spotlight-bubble-text">达令叫我？说吧，醺儿正看着你呢♪</div>
+      <div id="spotlight-bubble-trace"></div>
     </div>
     <div id="spotlight-hero" class="hit-target" title="点击互动 · Esc 收起">
       <div id="spotlight-glow" aria-hidden="true"></div>
@@ -292,6 +330,7 @@
   </div>
 
   <script src="/gif-player.js"></script>
+  <script src="/answer-card.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>
