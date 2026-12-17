@@ -35,8 +35,11 @@
   const btnMusicPlay = $("btn-music-play");
   const btnMusicNext = $("btn-music-next");
   const timerPill = $("timer-pill");
+  const timerIcon = $("timer-icon");
   const timerCountdown = $("timer-countdown");
   const timerLabel = $("timer-label");
+  const btnTimerToggle = $("btn-timer-toggle");
+  const btnTimerSkip = $("btn-timer-skip");
   const btnTimerCancel = $("btn-timer-cancel");
   const jumpPill = $("jump-pill");
   const jumpLabel = $("jump-label");
@@ -677,17 +680,35 @@
       musicPill.classList.add("hidden");
     }
 
-    // Lightweight bubble countdown timer pill
+    // Durable bubble countdown & Pomodoro workflow pill
     const tm = state.timer || { active: false };
-    if (timerPill && tm.active && tm.remainingSec > 0) {
-      const s = Math.max(0, Math.floor(tm.remainingSec));
+    if (timerPill && tm.active && (tm.remainingSec > 0 || tm.paused)) {
+      const s = Math.max(0, Math.floor(tm.remainingSec || 0));
       const h = Math.floor(s / 3600);
       const m = Math.floor((s % 3600) / 60);
       const sec = s % 60;
       timerCountdown.textContent = h > 0
         ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`
         : `${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
-      timerLabel.textContent = tm.label || "";
+
+      const isPomo = tm.kind === "pomodoro";
+      if (timerIcon) {
+        timerIcon.textContent = !isPomo ? "⏱" : tm.paused ? "⏸" : (tm.phase === "focus" ? "🍅" : "☕");
+      }
+      const phaseTag = isPomo
+        ? (tm.phase === "focus" ? `专注#${tm.round || 1}` : (tm.phase === "long_break" ? "长休" : "休息"))
+        : "";
+      const extraTag = tm.extraCount > 0 ? ` +${tm.extraCount}` : "";
+      const baseLbl = tm.label && tm.label !== "番茄钟" ? `${phaseTag}·${tm.label}` : (phaseTag || tm.label || "");
+      timerLabel.textContent = `${baseLbl}${extraTag}`;
+      if (btnTimerToggle) {
+        btnTimerToggle.classList.toggle("hidden", !isPomo);
+        btnTimerToggle.textContent = tm.paused ? "▶" : "⏸";
+        btnTimerToggle.title = tm.paused ? "继续番茄钟" : "暂停番茄钟";
+      }
+      if (btnTimerSkip) {
+        btnTimerSkip.classList.toggle("hidden", !isPomo);
+      }
       timerPill.classList.remove("hidden");
     } else if (timerPill) {
       timerPill.classList.add("hidden");
@@ -2464,14 +2485,33 @@
     controlMusic("next");
   });
 
+  function postTimerAction(action) {
+    const id = state.timer?.id || "";
+    fetch("/timer", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action, id })
+    }).catch(() => {});
+  }
+
+  if (btnTimerToggle) {
+    btnTimerToggle.addEventListener("click", (e) => {
+      e.stopPropagation();
+      postTimerAction(state.timer?.paused ? "resume" : "pause");
+    });
+  }
+
+  if (btnTimerSkip) {
+    btnTimerSkip.addEventListener("click", (e) => {
+      e.stopPropagation();
+      postTimerAction("skip");
+    });
+  }
+
   if (btnTimerCancel) {
     btnTimerCancel.addEventListener("click", (e) => {
       e.stopPropagation();
-      fetch("/timer", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "cancel" })
-      }).catch(() => {});
+      postTimerAction("cancel");
     });
   }
 
@@ -2733,8 +2773,8 @@
         if (!chatSpotlightOpen) return;
         if (!data?.ok) {
           showSpotlightReply(data?.error ? `没听清：${data.error}` : "唔，脑子喝迷糊了一下，达令再说一遍嘛～", true);
-        } else if (data.reply && spotlightBusy) {
-          showSpotlightReply(data.reply, false);
+        } else if ((data.line || data.reply) && spotlightBusy) {
+          showSpotlightReply(data.line || data.reply, false);
         } else if (spotlightBusy) {
           showSpotlightReply("收到啦，达令♪", false);
         }
@@ -3350,6 +3390,7 @@
         } else if (msg.type === "open_window") {
           if (msg.window === "roulette") void openBarStage();
           else if (msg.window === "gallery") postBridge({ type: "openGallery" });
+          else if (msg.window === "receipt") postBridge({ type: "openReceipt" });
         } else if (msg.type === "focus_window" && msg.target) {
           postBridge({ type: "focusWindow", target: msg.target });
         }

@@ -9,6 +9,10 @@ dist/
 config/user-settings.json
 config/bac-state.json
 config/memory.json
+config/durable.sqlite*
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
 *.log
 *.pid
 

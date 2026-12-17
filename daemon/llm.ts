@@ -8,6 +8,8 @@ import {
   type MemoryGcReport,
   type MemoryNote
 } from "./memory.ts";
+import type { DurableStore } from "./durable.ts";
+import { OPENAI_TOOLS, getToolDef } from "./tools.ts";
 
 export interface LlmConfig {
   enabled: boolean;
@@ -20,6 +22,7 @@ export interface LlmConfig {
 export interface LlmRuntimeContext {
   eventType: string;
   eventDetail: string;
+  durableHeader?: string;
   bac: number;
   mood: string;
   focusedApp: string;
@@ -108,84 +111,8 @@ const REFLECT_MIN_TURNS = 5;
 const REFLECT_COOLDOWN_MS = 10 * 60 * 1000;
 const MAX_SESSION_TURNS = 24;
 
-// Layer 0.5: 100% BYTE-IMMUTABLE compact tool definitions sent on every turn (so KV-cache prefix NEVER shifts!).
-// Passive events pass tool_choice: "none"; explicit user quick-chat passes tool_choice: "auto" (max 1 tool round).
-const PET_TOOLS = [
-  {
-    type: "function",
-    function: {
-      name: "save_memory",
-      description: "把用户提到的喜好、近况、约法三章或重要嘱咐记进醺儿的本地小酒本。",
-      parameters: {
-        type: "object",
-        properties: {
-          text: { type: "string", description: "简短明确的记忆内容（8~60字）" }
-        },
-        required: ["text"]
-      }
-    }
-  },
-  {
-    type: "function",
-    function: {
-      name: "set_timer",
-      description: "为用户开启或取消一个轻量气泡倒计时（如取外卖、喝水、休息提醒）。",
-      parameters: {
-        type: "object",
-        properties: {
-          action: { type: "string", enum: ["start", "cancel"] },
-          seconds: { type: "number", description: "倒计时总秒数（仅 start 时必填，如 15分钟=900）" },
-          label: { type: "string", description: "倒计时备注（如 取外卖、喝水）" }
-        },
-        required: ["action"]
-      }
-    }
-  },
-  {
-    type: "function",
-    function: {
-      name: "control_music",
-      description: "控制正在播放的音乐（暂停/继续、下一首、上一首）。",
-      parameters: {
-        type: "object",
-        properties: {
-          action: { type: "string", enum: ["playpause", "next", "previous"] }
-        },
-        required: ["action"]
-      }
-    }
-  },
-  {
-    type: "function",
-    function: {
-      name: "bar_action",
-      description: "醺儿在万魔殿酒桌上的互动动作：倒招牌红酒、点特调酒单（禁忌双可乐/长岛冰红茶/地狱粉红马提尼）、灌99.5%生命之水、喝冰水醒酒、开小电视跳舞，或打开轮盘拼酒小酒局/表情图鉴。",
-      parameters: {
-        type: "object",
-        properties: {
-          action: {
-            type: "string",
-            enum: ["drink", "cola_mix", "iced_tea", "hell_martini", "life_water", "sober", "dance_tv", "open_roulette", "open_gallery"]
-          }
-        },
-        required: ["action"]
-      }
-    }
-  },
-  {
-    type: "function",
-    function: {
-      name: "focus_window",
-      description: "切回刚跑完任务的窗口，或聚焦到用户指定的电脑应用窗口（如 Safari、kitty、微信、Antigravity 等）。",
-      parameters: {
-        type: "object",
-        properties: {
-          app_name: { type: "string", description: "目标应用名（留空则切回最近完工的任务窗口）" }
-        }
-      }
-    }
-  }
-];
+// Single source of truth for orthogonal router tools (shared across all turns so KV-cache prefix stays stable)
+const PET_TOOLS = OPENAI_TOOLS;
 
 // Layer 1: 100% BYTE-IMMUTABLE system prompt (zero dynamic fields -> never busts KV-cache prefix!)
 const STATIC_SYSTEM_PROMPT = [
@@ -205,7 +132,7 @@ const STATIC_SYSTEM_PROMPT = [
   "「达令～现实这么无聊，不如留在我身边永远干杯吧？开玩笑的啦♪」",
   "「我可是喝醉了也能走直线的类型哦，亲爱的～嗝…」",
   "「喂，你该不会光喝水不陪我喝吧？！把灵魂押出来再走呀！」",
-  "工具原则：仅当达令主动开口吩咐具体动作（定倒计时、切歌、记住某事、切窗口、喝酒/醒酒/跳舞）时才调用对应工具；普通闲聊直接回复，不要多余调工具。",
+  "工具原则：你是一个长期常驻的个人 Agent。当达令主动吩咐动作（开/停番茄钟、定提醒或周期例行、加/完成/查待办、记事或查小酒本、查当前状态、切歌、切窗口、喝酒/醒酒/跳舞/开拼酒图鉴）时，必须先调用对应工具再回复；绝不能在没有调用工具的情况下嘴上声称已经开启或记录。普通闲聊直接回复，不要多余调工具。",
   "输出要求：只回复 1 句非常自然贴脸的口语中文（12~36字），像真人在耳边脱口而出；禁止用引号包住整句，禁止解释，禁止客服腔，禁止重复前文说过的话；最多带 1 个合适的小 emoji 或「♪」。"
 ].join("\n");
 
@@ -215,6 +142,7 @@ const recentInternalCalls: InternalCallStamp[] = [];
 let lastLlmCallAt = 0;
 let cachedModels: { at: number; base: string; list: string[] } = { at: 0, base: "", list: [] };
 let activeSession: StickySession | null = null;
+let activeChatSession: StickySession | null = null;
 let pendingMemoryDeltas: string[] = [];
 let reflectionInFlight = false;
 let lastAutoReflectAt = 0;
@@ -267,6 +195,7 @@ export function queueLlmMemoryDelta(text: string) {
 // Force a clean session rotation (only when user deletes/clears notes so old info isn't retained in history)
 export function resetLlmSession() {
   activeSession = null;
+  activeChatSession = null;
   pendingMemoryDeltas = [];
 }
 
@@ -432,13 +361,14 @@ function buildCompactEventMessage(ctx: LlmRuntimeContext, deltas: string[], allo
   const bacRounded = Math.round(ctx.bac);
   const tierZh = bacRounded >= 90 ? "生命之水满载" : bacRounded >= 70 ? "醉酒" : bacRounded >= 35 ? "微醺" : "清醒";
   const stateBits: string[] = [
+    ctx.durableHeader || "",
     `BAC:${bacRounded}%(${tierZh})`,
     timeOfDayLabel(),
     ctx.focusedApp ? `窗口:${ctx.focusedApp}` : "",
     ctx.playingSong ? `听歌:${ctx.playingSong}` : "",
     ctx.codingMinutes >= 20 ? `专注:${ctx.codingMinutes}m` : "",
     ctx.todayCostUsd >= 1 ? `今日AI:$${ctx.todayCostUsd.toFixed(2)}` : "",
-    allowTools ? "主动对话·可按需调工具" : "被动事件·仅口头回复禁调工具"
+    allowTools ? "主动对话·按需调用工具" : "被动事件·仅口头回复禁调工具"
   ].filter(Boolean);
 
   let line = `[${stateBits.join(" | ")}] 事件:${ctx.eventType}`;
@@ -918,13 +848,57 @@ export async function maybeAutoConsolidateMemory(cfg: LlmConfig): Promise<Consol
   return consolidateMemoryNotebook(cfg, { force: false });
 }
 
-// Tier-2 Explicit User Quick-Chat: unlocks PET_TOOLS (tool_choice: "auto"), bounded to at most 1 tool round,
-// and stays strictly append-only on the same sticky KV-cache session!
+function ensureChatSession(model: string, base: string, now: number, durable?: DurableStore): StickySession {
+  const expired =
+    !activeChatSession ||
+    activeChatSession.model !== model ||
+    activeChatSession.base !== base ||
+    activeChatSession.turns >= MAX_SESSION_TURNS ||
+    now - activeChatSession.lastUsedAt > SESSION_IDLE_TTL_MS * 3;
+
+  if (!expired && activeChatSession) {
+    return activeChatSession;
+  }
+
+  const snapshot = buildSessionMemorySnapshot();
+  const messages: ChatMessage[] = [
+    { role: "system", content: STATIC_SYSTEM_PROMPT },
+    {
+      role: "user",
+      content: `【万魔殿小酒本快照】\n${snapshot}\n以下是与达令的长期个人对话通道，请按需调用工具并始终保持梵·醺儿的人设回复。`
+    },
+    { role: "assistant", content: STATIC_HANDSHAKE_ACK }
+  ];
+
+  // Hydrate recent persisted turns across restarts so the agent never wakes up amnesiac
+  if (durable) {
+    const prior = durable.recentChatTurns(10);
+    for (const m of prior) {
+      messages.push({ role: m.role, content: m.content });
+    }
+  }
+
+  activeChatSession = {
+    id: makeSessionId(),
+    model,
+    base,
+    createdAt: now,
+    lastUsedAt: now,
+    turns: 0,
+    reflected: false,
+    messages
+  };
+  return activeChatSession;
+}
+
+// Durable Checkpointed Agent Run: isolated from passive ambient chatter, bounded to at most 4 tool rounds,
+// restores recent transcript across restarts, and checkpoints every step as Durable Facts.
 export async function chatWithTools(
   cfg: LlmConfig,
   ctx: LlmRuntimeContext,
   userText: string,
-  executeTool: ToolExecutor
+  executeTool: ToolExecutor,
+  durable?: DurableStore
 ): Promise<ChatWithToolsResult> {
   const cleanInput = userText.trim().slice(0, 300);
   if (!cleanInput) {
@@ -942,13 +916,19 @@ export async function chatWithTools(
     model = PREFERRED_FAST_MODELS.find((m) => models.includes(m)) || models[0] || "auto/claude-haiku-5-5";
   }
 
-  const session = ensureStickySession(model, base, now, cfg);
+  const runId = `run_${now.toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const session = ensureChatSession(model, base, now, durable);
   const wasWarmTurn = session.turns > 0;
   const deltasToAttach = pendingMemoryDeltas.slice();
+  const durableHeader = ctx.durableHeader || durable?.buildContextHeader(now) || "";
   const userContent = buildCompactEventMessage(
-    { ...ctx, eventType: "达令主动找醺儿说话", eventDetail: cleanInput },
-    deltasToAttach
+    { ...ctx, durableHeader, eventType: "达令主动找醺儿说话", eventDetail: cleanInput },
+    deltasToAttach,
+    true
   );
+
+  durable?.appendFact(runId, "run_started", { model, input: cleanInput }, now);
+  durable?.appendFact(runId, "user_msg", { text: cleanInput }, now);
 
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -961,7 +941,7 @@ export async function chatWithTools(
   const callCompletion = async (
     messages: ChatMessage[],
     toolChoice: "auto" | "none",
-    maxTokens = 160,
+    maxTokens = 220,
     warmFlag = wasWarmTurn
   ) => {
     recentInternalCalls.push({ atMs: Date.now(), modelHint: model });
@@ -969,7 +949,7 @@ export async function chatWithTools(
       const body: Record<string, unknown> = {
         model,
         max_tokens: maxTokens,
-        temperature: 0.85,
+        temperature: 0.75,
         messages
       };
       if (withExtras) {
@@ -982,7 +962,7 @@ export async function chatWithTools(
         body.tool_choice = "auto";
       }
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 9000);
+      const timer = setTimeout(() => ctrl.abort(), 10000);
       const t0 = Date.now();
       try {
         const res = await fetch(`${base}/chat/completions`, {
@@ -1007,100 +987,111 @@ export async function chatWithTools(
   };
 
   try {
-    const turn1Messages: ChatMessage[] = [...session.messages, { role: "user", content: userContent }];
-    const data1 = await callCompletion(turn1Messages, "auto", 160, wasWarmTurn);
-    if (!data1) {
-      return { ok: false, line: null, toolActions: [], focusedWindow: false, error: "LLM 未响应" };
-    }
-
-    const msg1 = data1?.choices?.[0]?.message;
-    const rawToolCalls = Array.isArray(msg1?.tool_calls) ? msg1.tool_calls : [];
-
-    // Case A: Pure chat reply (no tool needed)
-    if (rawToolCalls.length === 0) {
-      const cleaned = cleanGeneratedLine(String(msg1?.content || ""));
-      if (!cleaned) {
-        return { ok: false, line: null, toolActions: [], focusedWindow: false, error: "空回复" };
-      }
-      session.messages.push({ role: "user", content: userContent });
-      session.messages.push({ role: "assistant", content: cleaned });
-      session.turns += 1;
-      session.lastUsedAt = Date.now();
-      if (deltasToAttach.length > 0) {
-        pendingMemoryDeltas = pendingMemoryDeltas.slice(deltasToAttach.length);
-      }
-      recordSpokenLine(cleaned);
-      return { ok: true, line: cleaned, toolActions: [], focusedWindow: false };
-    }
-
-    // Case B: Bounded 1-round tool execution (max 3 tool calls in one turn, never loops!)
-    const boundedCalls = rawToolCalls.slice(0, 3);
-    const normalizedCalls = boundedCalls.map((tc: any, idx: number) => ({
-      id: String(tc?.id || `call_${Date.now()}_${idx}`),
-      type: "function" as const,
-      function: {
-        name: String(tc?.function?.name || ""),
-        arguments: typeof tc?.function?.arguments === "string"
-          ? tc.function.arguments
-          : JSON.stringify(tc?.function?.arguments || {})
-      }
-    }));
-
+    const workingMessages: ChatMessage[] = [...session.messages, { role: "user", content: userContent }];
+    const appendedThisRun: ChatMessage[] = [{ role: "user", content: userContent }];
     const toolActions: ToolActionSummary[] = [];
-    const toolResultMessages: ChatMessage[] = [];
     let focusedWindow = false;
+    let finalLine = "";
 
-    for (const tc of normalizedCalls) {
-      let parsedArgs: Record<string, any> = {};
-      try {
-        parsedArgs = JSON.parse(tc.function.arguments || "{}");
-      } catch {
-        parsedArgs = {};
+    const MAX_TOOL_ROUNDS = 4;
+    for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
+      const allowMoreTools = round < MAX_TOOL_ROUNDS;
+      const data = await callCompletion(
+        workingMessages,
+        allowMoreTools ? "auto" : "none",
+        allowMoreTools ? 220 : 120,
+        wasWarmTurn || round > 0
+      );
+      if (!data) {
+        durable?.appendFact(runId, "run_interrupted", { reason: "llm_no_response", round });
+        if (toolActions.length > 0) {
+          finalLine = toolActions.map((a) => a.summary).filter(Boolean).join("，");
+          break;
+        }
+        return { ok: false, line: null, toolActions, focusedWindow, error: "LLM 未响应" };
       }
-      const res = await executeTool(tc.function.name, parsedArgs);
-      toolActions.push(res);
-      if (res.focusedWindow) focusedWindow = true;
-      toolResultMessages.push({
-        role: "tool",
-        tool_call_id: tc.id,
-        content: JSON.stringify({ ok: res.ok, summary: res.summary })
-      });
+
+      const msg = data?.choices?.[0]?.message;
+      const rawToolCalls = allowMoreTools && Array.isArray(msg?.tool_calls) ? msg.tool_calls : [];
+
+      if (rawToolCalls.length === 0) {
+        finalLine = cleanGeneratedLine(String(msg?.content || ""));
+        break;
+      }
+
+      const boundedCalls = rawToolCalls.slice(0, 3);
+      const normalizedCalls = boundedCalls.map((tc: any, idx: number) => ({
+        id: String(tc?.id || `call_${Date.now()}_${round}_${idx}`),
+        type: "function" as const,
+        function: {
+          name: String(tc?.function?.name || ""),
+          arguments: typeof tc?.function?.arguments === "string"
+            ? tc.function.arguments
+            : JSON.stringify(tc?.function?.arguments || {})
+        }
+      }));
+
+      const assistantToolMsg: ChatMessage = {
+        role: "assistant",
+        content: msg?.content ? String(msg.content) : null,
+        tool_calls: normalizedCalls
+      };
+      workingMessages.push(assistantToolMsg);
+      appendedThisRun.push(assistantToolMsg);
+
+      for (const tc of normalizedCalls) {
+        let parsedArgs: Record<string, any> = {};
+        try {
+          parsedArgs = JSON.parse(tc.function.arguments || "{}");
+        } catch {
+          parsedArgs = {};
+        }
+        const def = getToolDef(tc.function.name);
+        durable?.appendFact(runId, "tool_call", {
+          id: tc.id,
+          name: tc.function.name,
+          args: parsedArgs,
+          replaySafe: def?.replaySafe ?? false
+        });
+        const res = await executeTool(tc.function.name, parsedArgs);
+        durable?.appendFact(runId, "tool_result", {
+          id: tc.id,
+          name: tc.function.name,
+          ok: res.ok,
+          summary: res.summary
+        });
+        toolActions.push(res);
+        if (res.focusedWindow) focusedWindow = true;
+
+        const toolMsg: ChatMessage = {
+          role: "tool",
+          tool_call_id: tc.id,
+          content: JSON.stringify({ ok: res.ok, summary: res.summary })
+        };
+        workingMessages.push(toolMsg);
+        appendedThisRun.push(toolMsg);
+      }
     }
 
-    const assistantToolMsg: ChatMessage = {
-      role: "assistant",
-      content: msg1?.content ? String(msg1.content) : null,
-      tool_calls: normalizedCalls
-    };
-
-    const turn2Messages: ChatMessage[] = [
-      ...turn1Messages,
-      assistantToolMsg,
-      ...toolResultMessages
-    ];
-
-    // Final 1-sentence confirmation reply: keep tool_choice:"auto" so KV-cache prefix stays 100% unified (never split!),
-    // while our server-side loop terminates strictly after this single reply!
-    const data2 = await callCompletion(turn2Messages, "auto", 80, true);
-    let finalLine = cleanGeneratedLine(String(data2?.choices?.[0]?.message?.content || ""));
     if (!finalLine) {
-      finalLine = toolActions.map((a) => a.summary).filter(Boolean).join("，") || "搞定啦～🍷";
+      finalLine = toolActions.map((a) => a.summary).filter(Boolean).join("，") || "收到啦，达令♪";
     }
 
-    // Strictly append-only commit to sticky session so next turn stays 93%+ KV-cached!
-    session.messages.push({ role: "user", content: userContent });
-    session.messages.push(assistantToolMsg);
-    for (const tm of toolResultMessages) session.messages.push(tm);
-    session.messages.push({ role: "assistant", content: finalLine });
+    appendedThisRun.push({ role: "assistant", content: finalLine });
+    for (const m of appendedThisRun) session.messages.push(m);
     session.turns += 1;
     session.lastUsedAt = Date.now();
     if (deltasToAttach.length > 0) {
       pendingMemoryDeltas = pendingMemoryDeltas.slice(deltasToAttach.length);
     }
+
+    durable?.appendFact(runId, "assistant_msg", { text: finalLine, tools: toolActions.map((t) => t.name) });
+    durable?.appendFact(runId, "run_finished", { ok: true, toolCount: toolActions.length });
     recordSpokenLine(finalLine);
 
     return { ok: true, line: finalLine, toolActions, focusedWindow };
   } catch (err) {
+    durable?.appendFact(runId, "run_interrupted", { reason: String(err) });
     return { ok: false, line: null, toolActions: [], focusedWindow: false, error: String(err) };
   }
 }

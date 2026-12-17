@@ -58,6 +58,16 @@ import {
   type UpdateState
 } from "./updater.ts";
 import {
+  DurableStore,
+  formatDurationZh,
+  type DueEvent,
+  type TimerPillView
+} from "./durable.ts";
+import {
+  executeTool,
+  type ToolPorts
+} from "./tools.ts";
+import {
   chatWithTools,
   consolidateMemoryNotebook,
   fetchAvailableLlmModels,
@@ -388,12 +398,7 @@ interface PetSnapshot {
     scene: string;
   };
   magpie: MagpieStatusSnapshot;
-  timer: {
-    active: boolean;
-    label: string;
-    remainingSec: number;
-    totalSec: number;
-  };
+  timer: TimerPillView;
   system: SystemHealthSnapshot;
   jumpTarget: JumpTarget | null;
   update: {
@@ -816,8 +821,12 @@ function afkThresholdForTier(tier = drunkTier()): number {
     default:          return 180; // sober: normal 3 min AFK threshold
   }
 }
-// Lightweight bubble countdown timer
-let activeTimer: { label: string; startedAt: number; endsAt: number; totalSec: number } | null = null;
+// Durable SQLite store (WAL): timers, pomodoro workflows, todos, timeline checkpoints & outbox
+const durable = new DurableStore(path.join(DATA_DIR, "durable.sqlite"));
+const bootRecovery = durable.recoverOnBoot();
+if (bootRecovery.interruptedRuns > 0 || bootRecovery.activeTimers > 0) {
+  console.log(`[durable] recovered: interrupted=${bootRecovery.interruptedRuns}, activeTimers=${bootRecovery.activeTimers}, openTodos=${bootRecovery.openTodos}`);
+}
 
 // System health monitor (battery / network / headphones)
 let sysHealth: SystemHealthSnapshot = { hasBattery: false, batteryPct: null, charging: false, onAC: true, online: true };
@@ -938,16 +947,232 @@ function buildDailyReceipt() {
   };
 }
 
-function buildTimerSnapshot() {
-  if (!activeTimer) {
-    return { active: false, label: "", remainingSec: 0, totalSec: 0 };
+function buildTimerSnapshot(): TimerPillView {
+  return durable.getPrimaryTimerView();
+}
+
+function dispatchDueEvent(ev: DueEvent) {
+  ensureTodayStats();
+  dailyStats.timersDone += 1;
+  const missedTag = ev.missed ? "（刚才休眠错过了）" : "";
+  const tTier = drunkTier();
+
+  if (ev.kind === "pomodoro") {
+    broadcast({ type: "timer_done", label: ev.label });
+    if (ev.completedAllRounds) {
+      playSequence([
+        { mood: "drinking", gif: "fan_03.gif", durationMs: 1370, oneShot: true },
+        { mood: "success", gif: "fan_50.gif", durationMs: 2400 }
+      ]);
+      durable.enqueueOutbox({
+        priority: "urgent",
+        tone: "success",
+        text: `🍅 番茄钟「${ev.label}」全部 ${ev.round} 轮完成啦${missedTag}！快歇会儿干杯～`
+      });
+    } else if (ev.nextPhase === "short_break" || ev.nextPhase === "long_break") {
+      const breakLabel = ev.nextPhase === "long_break" ? "长休" : "短休";
+      playSequence([
+        { mood: "drinking", gif: "fan_03.gif", durationMs: 1370, oneShot: true },
+        { mood: "success", gif: "fan_48.gif", durationMs: 2400 }
+      ]);
+      durable.enqueueOutbox({
+        priority: "urgent",
+        tone: "success",
+        text: `🍅 第 ${ev.round} 轮「${ev.label}」结束啦${missedTag}，进入${breakLabel}时间，起来喝口水吧～`
+      });
+    } else {
+      playSequence([{ mood: "thinking", gif: "fan_34.gif", durationMs: 1800 }]);
+      durable.enqueueOutbox({
+        priority: "urgent",
+        tone: "normal",
+        text: `🍅 休息结束啦${missedTag}，开始第 ${ev.round} 轮「${ev.label}」专注！`
+      });
+    }
+    return;
   }
-  const remainingSec = Math.max(0, Math.ceil((activeTimer.endsAt - Date.now()) / 1000));
+
+  if (ev.kind === "follow_up") {
+    void generateLivingLine(getLlmConfig(), {
+      eventType: "醺儿自设的跟进闹钟到点",
+      eventDetail: `${ev.label}${ev.note ? `（${ev.note}）` : ""}${missedTag}`,
+      durableHeader: durable.buildContextHeader(),
+      bac,
+      mood: currentMood,
+      focusedApp: focusedAppName,
+      focusedScene: focusedAppScene,
+      playingSong: musicState?.playing ? musicState.title : "",
+      codingMinutes: Math.floor(codingSeconds / 60),
+      todayCostUsd: magpieStatus.todayCostUsd,
+      latestModel: magpieStatus.latestModel
+    }).then((line) => {
+      durable.enqueueOutbox({
+        priority: "normal",
+        tone: "normal",
+        text: line || `⏰ 达令，之前约好跟进「${ev.label}」的时间到啦～`
+      });
+    });
+    return;
+  }
+
+  broadcast({ type: "timer_done", label: ev.label });
+  if (tTier === "drunk" || tTier === "lifewater") {
+    playSequence([
+      { mood: "idle_drunk", gif: "fan_40.gif", durationMs: 1100 },
+      { mood: "drinking", gif: "fan_03.gif", durationMs: 1400, oneShot: true }
+    ]);
+    durable.enqueueOutbox({
+      priority: "urgent",
+      tone: "success",
+      text: lineFor("timer_done_drunk", { label: ev.label }) || `⏰ 差点喝迷糊睡过头！「${ev.label}」时间到啦${missedTag}～`
+    });
+  } else {
+    playSequence([
+      { mood: "drinking", gif: "fan_03.gif", durationMs: 1370, oneShot: true },
+      { mood: "success", gif: "fan_48.gif", durationMs: 2400 }
+    ]);
+    durable.enqueueOutbox({
+      priority: "urgent",
+      tone: "success",
+      text: `⏰ 达令，「${ev.label}」时间到啦${missedTag}♪`
+    });
+  }
+}
+
+function tickDurableRuntime(now = Date.now()) {
+  const due = durable.tick(now);
+  for (const ev of due) {
+    dispatchDueEvent(ev);
+  }
+  const quietMode = focusedAppScene === "media" || focusedAppScene === "game";
+  const outbound = durable.flushOutbox({ quietMode, now });
+  for (const item of outbound) {
+    sendBubble(item.text, item.tone || "normal", item.priority === "urgent" ? 7000 : 5200);
+  }
+  const pill = durable.getPrimaryTimerView(now);
+  if (due.length > 0 || (pill.active && !pill.paused)) {
+    broadcastSnapshot();
+  }
+}
+
+function makeToolPorts(): ToolPorts {
   return {
-    active: true,
-    label: activeTimer.label,
-    remainingSec,
-    totalSec: activeTimer.totalSec
+    durable,
+    onTimersChanged: () => broadcastSnapshot(),
+    memory: {
+      save: (text) => {
+        const note = addMemoryNote("user", text);
+        queueLlmMemoryDelta(text);
+        return { id: note.id, text: note.text };
+      },
+      search: (query) => {
+        const q = query.trim().toLowerCase();
+        const nb = getNotebook();
+        if (!q) return nb.notes.slice(-6).reverse();
+        const tokens = q.split(/\s+/).filter(Boolean);
+        return nb.notes
+          .filter((n) => {
+            const hay = `${n.text} ${n.tag} ${n.date}`.toLowerCase();
+            return tokens.every((tok) => hay.includes(tok));
+          })
+          .reverse()
+          .slice(0, 8);
+      },
+      listRecent: (limit = 6) => getNotebook().notes.slice(-limit).reverse(),
+      forget: (idOrQuery) => {
+        const q = idOrQuery.trim().toLowerCase();
+        if (!q) return { ok: false };
+        const nb = getNotebook();
+        const hit = nb.notes.find((n) => n.id.toLowerCase() === q)
+          || nb.notes.slice().reverse().find((n) => n.text.toLowerCase().includes(q));
+        if (!hit) return { ok: false };
+        const ok = deleteMemoryNote(hit.id);
+        if (ok) resetLlmSession();
+        return { ok, removed: hit.text };
+      }
+    },
+    inspect: {
+      workers: () => [...agents.values()].map((a) => ({
+        label: a.label,
+        source: a.source,
+        status: a.status,
+        detail: a.detail
+      })),
+      today: () => ({
+        codingMinutes: Math.floor(codingSeconds / 60),
+        totalTokensToday,
+        todayCostUsd: magpieStatus.todayCostUsd,
+        bac,
+        mood: currentMood,
+        focusedApp: focusedAppName,
+        songsPlayed: dailyStats.songsPlayed
+      }),
+      music: () => ({
+        playing: Boolean(musicEnabled && musicState?.playing),
+        title: musicState?.title || "",
+        artist: musicState?.artist || "",
+        app: musicState?.app || ""
+      })
+    },
+    desktop: {
+      controlMedia: async (action) => {
+        const ok = await controlPlayer(action, musicState?.app);
+        setTimeout(() => { void syncMusic(); }, 450);
+        return ok;
+      },
+      focusWindow: async (appName) => {
+        const requested = String(appName || "").trim();
+        if (requested) {
+          const target = { label: requested, appHints: inferAppHintsForAgent(requested, requested) };
+          broadcast({ type: "focus_window", target });
+          return { ok: true, summary: `正在切到 ${requested}` };
+        }
+        const jt = getActiveJumpTarget();
+        if (!jt) return { ok: false, summary: "最近没有刚完工的后台窗口" };
+        activeJumpTarget = null;
+        if (jt.herdrPaneId) await focusHerdrPane(jt.herdrPaneId);
+        broadcast({ type: "focus_window", target: jt });
+        broadcastSnapshot();
+        return { ok: true, summary: `已切回 ${jt.label}` };
+      }
+    },
+    pet: {
+      perform: (action) => {
+        if (action === "drink") {
+          handleEvent({ type: "drink", source: "chat_tool", silent: true });
+          return { ok: true, summary: `倒了一杯招牌红酒，当前醉酒度 ${Math.round(bac)}%` };
+        }
+        if (action === "cola_mix" || action === "iced_tea" || action === "hell_martini") {
+          const res = orderCocktail(action, { silent: true, source: "chat_tool" });
+          return { ok: res.ok, summary: res.ok ? `调了一杯${res.cocktail.name}，当前醉酒度 ${Math.round(bac)}%` : "调酒失败" };
+        }
+        if (action === "life_water") {
+          handleEvent({ type: "ethanol_shot", source: "chat_tool", silent: true });
+          return { ok: true, summary: "灌了一瓶 99.5% 生命之水" };
+        }
+        if (action === "sober") {
+          handleEvent({ type: "sober_up", source: "chat_tool", silent: true });
+          return { ok: true, summary: "喝了冰水醒酒，醉酒度清零" };
+        }
+        if (action === "dance_tv") {
+          recordSeenGif("fan_59.gif");
+          broadcast({ type: "dance_tv", durationMs: 14000 });
+          return { ok: true, summary: "打开小电视开始跳舞" };
+        }
+        if (action === "open_roulette") {
+          broadcast({ type: "open_window", window: "roulette" });
+          return { ok: true, summary: "已打开万魔殿轮盘拼酒小酒局" };
+        }
+        if (action === "open_gallery") {
+          broadcast({ type: "open_window", window: "gallery" });
+          return { ok: true, summary: "已打开 63 张醺儿表情图鉴与酒馆成就" };
+        }
+        if (action === "open_receipt") {
+          broadcast({ type: "open_window", window: "receipt" });
+          return { ok: true, summary: "已打开今日收工账单" };
+        }
+        return { ok: false, summary: "未知动作" };
+      }
+    }
   };
 }
 
@@ -2099,6 +2324,7 @@ function handleEvent(ev: Record<string, any>) {
       userIdleSec = 0;
       lastUnlockGreetAt = Date.now();
       markActivity();
+      tickDurableRuntime(Date.now());
 
       const awaySec = Math.max(0, Number(ev.awaySec ?? 0));
       const awayMins = Math.max(1, Math.round(awaySec / 60));
@@ -2629,35 +2855,8 @@ setInterval(() => {
     codingSeconds = 0;
   }
 
-  // Lightweight bubble countdown timer tick & completion
-  if (activeTimer) {
-    if (now >= activeTimer.endsAt) {
-      const doneLabel = activeTimer.label || "倒计时";
-      activeTimer = null;
-      ensureTodayStats();
-      dailyStats.timersDone += 1;
-      const tTier = drunkTier();
-      if (tTier === "drunk" || tTier === "lifewater") {
-        playSequence([
-          { mood: "idle_drunk", gif: "fan_40.gif", durationMs: 1100 },
-          { mood: "drinking", gif: "fan_03.gif", durationMs: 1400, oneShot: true }
-        ]);
-        broadcast({ type: "timer_done", label: doneLabel });
-        sendBubble(lineFor("timer_done_drunk", { label: doneLabel }) || `诶诶达令！差点喝迷糊睡过头！「${doneLabel}」时间到啦！嗝～ ⏰`, "success", 7000);
-      } else {
-        playSequence([
-          { mood: "drinking", gif: "fan_03.gif", durationMs: 1370, oneShot: true },
-          { mood: "success", gif: "fan_48.gif", durationMs: 2400 }
-        ]);
-        broadcast({ type: "timer_done", label: doneLabel });
-        sendBubble(`⏰ 达令，「${doneLabel}」时间到啦♪ 干杯～ 🍷`, "success", 7000);
-      }
-      broadcastSnapshot();
-    } else {
-      // Push 1s timer countdown update cleanly
-      broadcastSnapshot();
-    }
-  }
+  // Durable timers, pomodoro workflow & attention-budgeted outbox tick
+  tickDurableRuntime(now);
 
   // Natural sobering metabolism per second (faster recovery when very drunk!)
   if (bac > 0) {
@@ -3804,30 +4003,52 @@ const server = Bun.serve({
       try {
         const body = await req.json();
         const action = String(body?.action || "start");
-        if (action === "cancel") {
-          if (activeTimer) {
-            const oldLabel = activeTimer.label;
-            activeTimer = null;
-            sendBubble(`🛑 已取消「${oldLabel}」倒计时～`, "normal", 2800);
+        if (action === "cancel" || action === "stop") {
+          const cancelled = durable.cancelTimer(typeof body?.id === "string" ? body.id : "");
+          if (cancelled) {
+            sendBubble(`已取消「${cancelled.label}」～`, "normal", 2800);
             broadcastSnapshot();
           }
           return Response.json({ ok: true, timer: buildTimerSnapshot() });
         }
+        if (action === "pause") {
+          durable.pausePomodoro();
+          broadcastSnapshot();
+          return Response.json({ ok: true, timer: buildTimerSnapshot() });
+        }
+        if (action === "resume") {
+          durable.resumePomodoro();
+          broadcastSnapshot();
+          return Response.json({ ok: true, timer: buildTimerSnapshot() });
+        }
+        if (action === "skip") {
+          durable.skipPomodoroPhase();
+          broadcastSnapshot();
+          return Response.json({ ok: true, timer: buildTimerSnapshot() });
+        }
+        if (action === "start_pomodoro") {
+          const pomo = durable.startPomodoro({
+            goal: body?.goal || body?.label,
+            focusMinutes: typeof body?.focusMinutes === "number" ? body.focusMinutes : 25,
+            breakMinutes: typeof body?.breakMinutes === "number" ? body.breakMinutes : 5
+          });
+          sendBubble(`🍅 已开启番茄钟「${pomo.label}」（${Math.round(pomo.focusSec / 60)} 分钟专注），到点叫你～`, "normal", 3800);
+          broadcastSnapshot();
+          return Response.json({ ok: true, timer: buildTimerSnapshot() });
+        }
         const seconds = Math.max(5, Math.min(12 * 3600, Math.round(Number(body?.seconds || 0))));
         const label = String(body?.label || "倒计时").trim().slice(0, 24) || "倒计时";
-        const now = Date.now();
-        activeTimer = { label, startedAt: now, endsAt: now + seconds * 1000, totalSec: seconds };
-        const humanDur = seconds >= 3600
-          ? `${(seconds / 3600).toFixed(1).replace(/\.0$/, "")} 小时`
-          : seconds >= 60
-            ? `${Math.round(seconds / 60)} 分钟`
-            : `${seconds} 秒`;
-        sendBubble(`⏱ 已开始「${label}」倒计时（${humanDur}），到点梵醺儿叫你～`, "normal", 3800);
+        durable.addTimer({ kind: "once", label, delaySeconds: seconds });
+        sendBubble(`⏱ 已开始「${label}」倒计时（${formatDurationZh(seconds)}），到点梵醺儿叫你～`, "normal", 3800);
         broadcastSnapshot();
         return Response.json({ ok: true, timer: buildTimerSnapshot() });
       } catch (err) {
         return Response.json({ ok: false, error: String(err) }, { status: 400 });
       }
+    }
+
+    if (url.pathname === "/todos" && req.method === "GET") {
+      return Response.json({ ok: true, todos: durable.listTodos("all"), timers: durable.listActiveTimers() });
     }
 
     if (url.pathname === "/receipt" && req.method === "GET") {
@@ -3862,108 +4083,13 @@ const server = Bun.serve({
         if (!text) return Response.json({ ok: false, error: "empty text" }, { status: 400 });
 
         markActivity();
-        const executePetTool = async (name: string, args: Record<string, any>): Promise<ToolActionSummary> => {
-          switch (name) {
-            case "save_memory": {
-              const noteText = String(args?.text || "").trim();
-              if (!noteText) return { name, ok: false, summary: "记忆内容为空" };
-              addMemoryNote("user", noteText);
-              queueLlmMemoryDelta(noteText);
-              return { name, ok: true, summary: `已记进小酒本：${noteText}` };
-            }
-            case "set_timer": {
-              const action = String(args?.action || "start");
-              if (action === "cancel") {
-                if (!activeTimer) return { name, ok: true, summary: "当前没有进行中的倒计时" };
-                const oldLabel = activeTimer.label;
-                activeTimer = null;
-                broadcastSnapshot();
-                return { name, ok: true, summary: `已取消「${oldLabel}」倒计时` };
-              }
-              const seconds = Math.max(5, Math.min(12 * 3600, Math.round(Number(args?.seconds || 0))));
-              if (!seconds) return { name, ok: false, summary: "缺少有效倒计时秒数" };
-              const label = String(args?.label || "倒计时").trim().slice(0, 24) || "倒计时";
-              const now = Date.now();
-              activeTimer = { label, startedAt: now, endsAt: now + seconds * 1000, totalSec: seconds };
-              broadcastSnapshot();
-              const humanDur = seconds >= 3600
-                ? `${(seconds / 3600).toFixed(1).replace(/\.0$/, "")}小时`
-                : seconds >= 60 ? `${Math.round(seconds / 60)}分钟` : `${seconds}秒`;
-              return { name, ok: true, summary: `已开启「${label}」倒计时（${humanDur}）` };
-            }
-            case "control_music": {
-              const action = String(args?.action || "playpause");
-              if (action !== "playpause" && action !== "next" && action !== "previous") {
-                return { name, ok: false, summary: "未知音乐指令" };
-              }
-              const ok = await controlPlayer(action, musicState?.app);
-              setTimeout(() => { void syncMusic(); }, 450);
-              const desc = action === "next" ? "已切下一首" : action === "previous" ? "已切上一首" : "已切换播放/暂停";
-              return { name, ok, summary: ok ? desc : "当前没有检测到在运行的播放器" };
-            }
-            case "bar_action": {
-              const action = String(args?.action || "drink");
-              if (action === "drink") {
-                handleEvent({ type: "drink", source: "chat_tool", silent: true });
-                return { name, ok: true, summary: `倒了一杯招牌红酒，当前醉酒度 ${Math.round(bac)}%` };
-              }
-              if (action === "cola_mix" || action === "iced_tea" || action === "hell_martini") {
-                const res = orderCocktail(action, { silent: true, source: "chat_tool" });
-                return { name, ok: res.ok, summary: res.ok ? `调了一杯${res.cocktail.name}，当前醉酒度 ${Math.round(bac)}%` : "调酒失败" };
-              }
-              if (action === "life_water") {
-                handleEvent({ type: "ethanol_shot", source: "chat_tool", silent: true });
-                return { name, ok: true, summary: "灌了一瓶 99.5% 生命之水" };
-              }
-              if (action === "sober") {
-                handleEvent({ type: "sober_up", source: "chat_tool", silent: true });
-                return { name, ok: true, summary: "喝了冰水醒酒，醉酒度清零" };
-              }
-              if (action === "dance_tv") {
-                recordSeenGif("fan_59.gif");
-                broadcast({ type: "dance_tv", durationMs: 14000 });
-                return { name, ok: true, summary: "打开小电视开始跳舞" };
-              }
-              if (action === "open_roulette") {
-                broadcast({ type: "open_window", window: "roulette" });
-                return { name, ok: true, summary: "已打开万魔殿轮盘拼酒小酒局" };
-              }
-              if (action === "open_gallery") {
-                broadcast({ type: "open_window", window: "gallery" });
-                return { name, ok: true, summary: "已打开 63 张醺儿表情图鉴与酒馆成就" };
-              }
-              return { name, ok: false, summary: "未知动作" };
-            }
-            case "focus_window": {
-              const requested = String(args?.app_name || "").trim();
-              if (requested) {
-                const target = {
-                  label: requested,
-                  appHints: inferAppHintsForAgent(requested, requested)
-                };
-                broadcast({ type: "focus_window", target });
-                return { name, ok: true, summary: `正在切到 ${requested}`, focusedWindow: true };
-              }
-              const jt = getActiveJumpTarget();
-              if (!jt) return { name, ok: false, summary: "最近没有刚完工的后台窗口" };
-              activeJumpTarget = null;
-              if (jt.herdrPaneId) {
-                await focusHerdrPane(jt.herdrPaneId);
-              }
-              broadcast({ type: "focus_window", target: jt });
-              broadcastSnapshot();
-              return { name, ok: true, summary: `已切回 ${jt.label}`, focusedWindow: true };
-            }
-            default:
-              return { name, ok: false, summary: "未支持的动作" };
-          }
-        };
-
+        const ports = makeToolPorts();
         const result = await chatWithTools(
           getLlmConfig(),
           {
             eventType: "达令主动找醺儿说话",
             eventDetail: text,
+            durableHeader: durable.buildContextHeader(),
             bac,
             mood: currentMood,
             focusedApp: focusedAppName,
@@ -3974,13 +4100,14 @@ const server = Bun.serve({
             latestModel: magpieStatus.latestModel
           },
           text,
-          executePetTool
+          (toolName, toolArgs) => executeTool(toolName, toolArgs, ports),
+          durable
         );
 
         if (result.ok && result.line) {
           broadcast({ type: "bubble", text: result.line, tone: "success", durationMs: 6000 });
         }
-        return Response.json({ ...result, cacheStats: getLlmCacheStats() });
+        return Response.json({ ...result, reply: result.line, cacheStats: getLlmCacheStats() });
       } catch (err) {
         return Response.json({ ok: false, error: String(err) }, { status: 500 });
       }

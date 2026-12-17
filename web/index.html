@@ -31,11 +31,13 @@
           <button id="btn-music-next" class="music-btn" type="button" title="下一首">⏭</button>
         </div>
 
-        <div id="timer-pill" class="hidden hit-target" title="轻量气泡倒计时">
-          <span class="timer-icon">⏱</span>
+        <div id="timer-pill" class="hidden hit-target" title="持久计时与番茄钟">
+          <span id="timer-icon" class="timer-icon">⏱</span>
           <span id="timer-countdown">00:00</span>
           <span id="timer-label"></span>
-          <button id="btn-timer-cancel" class="timer-cancel" type="button" title="取消倒计时">×</button>
+          <button id="btn-timer-toggle" class="timer-cancel hidden" type="button" title="暂停/继续番茄钟">⏸</button>
+          <button id="btn-timer-skip" class="timer-cancel hidden" type="button" title="跳过当前阶段">⏭</button>
+          <button id="btn-timer-cancel" class="timer-cancel" type="button" title="取消">×</button>
         </div>
 
         <div id="jump-pill" class="hidden hit-target" title="点击立刻聚焦对应窗口">
