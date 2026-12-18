@@ -155,8 +155,8 @@ export interface UserSettings {
 }
 
 const VALID_WIGGLE_GIFS = new Set(["fan_57.gif", "fan_58.gif", "fan_51.gif", "fan_00.gif"]);
-const VALID_MUSIC_IDLE_GIFS = new Set(["fan_26.gif", "fan_38.gif", "fan_29.gif", "fan_35.gif", "fan_33.gif", "fan_39.gif", "fan_46.gif"]);
-const VALID_MUSIC_HYPE_GIFS = new Set(["fan_28.gif", "fan_29.gif", "fan_50.gif", "fan_48.gif", "fan_26.gif", "fan_34.gif", "fan_01.gif"]);
+const VALID_MUSIC_IDLE_GIFS = new Set(["fan_26.gif", "fan_38.gif", "fan_29.gif", "fan_35.gif", "fan_33.gif", "fan_39.gif", "fan_46.gif", "fan_54.gif"]);
+const VALID_MUSIC_HYPE_GIFS = new Set(["fan_28.gif", "fan_29.gif", "fan_50.gif", "fan_48.gif", "fan_26.gif", "fan_34.gif", "fan_01.gif", "fan_54.gif"]);
 
 const DEFAULT_SETTINGS: UserSettings = {
   anchorMode: "focused",
@@ -3882,7 +3882,8 @@ const server = Bun.serve({
           { gif: "fan_35.gif", name: "半眯眼微醺陶醉" },
           { gif: "fan_33.gif", name: "清醒微笑轻晃" },
           { gif: "fan_39.gif", name: "闭眼轻叹（慢歌）" },
-          { gif: "fan_46.gif", name: "迷糊微脸红（抒情）" }
+          { gif: "fan_46.gif", name: "迷糊微脸红（抒情）" },
+          { gif: "fan_54.gif", name: "摇滚手势打 Call" }
         ],
         musicHypeChoices: [
           { gif: "fan_26.gif", name: "闭眼开心点头（衔接锚点）" },
@@ -3891,7 +3892,8 @@ const server = Bun.serve({
           { gif: "fan_50.gif", name: "双拳左右打 Call（推荐）" },
           { gif: "fan_48.gif", name: "笑眼元气大笑（推荐）" },
           { gif: "fan_34.gif", name: "明亮睁眼元气" },
-          { gif: "fan_01.gif", name: "张臂狂笑炸场（重燃）" }
+          { gif: "fan_01.gif", name: "张臂狂笑炸场（重燃）" },
+          { gif: "fan_54.gif", name: "摇滚手势打 Call" }
         ]
       });
     }

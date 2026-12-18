@@ -217,8 +217,8 @@
   ]);
   // Real edge-wiggle GIFs — STRICTLY allowed ONLY while actively crawling along a real supported horizontal edge!
   const WIGGLE_ONLY_GIFS = new Set(["fan_57.gif", "fan_58.gif", "fan_51.gif", "fan_00.gif"]);
-  // Disembodied hands / opaque-bg video — NEVER allowed on main transparent sprite!
-  const NEVER_MAIN_GIFS = new Set(["fan_54.gif", "fan_55.gif", "fan_59.gif"]);
+  // Disembodied props / opaque-bg video — NEVER allowed on main transparent sprite!
+  const NEVER_MAIN_GIFS = new Set(["fan_55.gif", "fan_59.gif"]);
   let activeCrawlGif = null;
   let activeDragGif = null;
   let hostSettingsSynced = false;
@@ -900,6 +900,7 @@
     "fan_28.gif": { beats: 1, anchorFrac: 0.17 }, // 6f 540ms, peakDown=frame 1
     "fan_29.gif": { beats: 2, anchorFrac: 0.25 }, // 8f 960ms, 2-beat hands-up cheer bounce
     "fan_50.gif": { beats: 1, anchorFrac: 0.33 }, // 6f 500ms, peakDown=frame 2
+    "fan_54.gif": { beats: 2, anchorFrac: 0.25 }, // 8f 1000ms, 2-beat rock-hand left/right swing (apex f2 & f6)
     "fan_01.gif": { beats: 1, anchorFrac: 0.00 }, // 4f 500ms, peakDown=frame 0
     "fan_18.gif": { beats: 1, anchorFrac: 0.50 }, // 4f 330ms, peakDown=frame 2
     "fan_19.gif": { beats: 1, anchorFrac: 0.50 }  // 4f 330ms, peakDown=frame 2

@@ -281,7 +281,7 @@ export const GALLERY_CATALOG: GalleryItem[] = [
   { file: "fan_51.gif", index: 51, title: "Q版大头张望", category: "crawl", caption: "圆滚滚 Q 版大头探出来张望世界！", unlockHint: "贴边蠕动巡逻时出现", mainSafe: true },
   { file: "fan_52.gif", index: 52, title: "烂醉滚成球", category: "drunk", caption: "彻底喝翻滚作一团撒泼打滚的醉猫形态。", unlockHint: "代码报错或轮盘拼酒喝翻", mainSafe: true },
   { file: "fan_53.gif", index: 53, title: "病娇暗影凝视", category: "drunk", caption: "陷入暗影的病娇微笑：「不准从万魔殿逃走哦♪」", unlockHint: "轮盘拼酒高能回合或决胜时刻", mainSafe: true },
-  { file: "fan_54.gif", index: 54, title: "恶魔摇滚手势", category: "meme", caption: "单独伸出来的帅气 🤘 恶魔手势（图鉴限定）。", unlockHint: "播放摇滚音乐或在图鉴解锁查看", mainSafe: false },
+  { file: "fan_54.gif", index: 54, title: "恶魔摇滚手势", category: "meme", caption: "单独伸出来的帅气恶魔手势，左右挥舞给歌单打 Call！", unlockHint: "在音乐表情中勾选或播放摇滚音乐解锁", mainSafe: true },
   { file: "fan_55.gif", index: 55, title: "弹指抛酒杯", category: "meme", caption: "单手潇洒抛出一杯粉色鸡尾酒！轮盘发杯专属特效。", unlockHint: "开启一局万魔殿轮盘拼酒", mainSafe: false },
   { file: "fan_56.gif", index: 56, title: "竖条小恶魔", category: "crawl", caption: "拉长尖叫的搞笑 Q 版小立绘！", unlockHint: "打开偏好设置或触发防久坐彩蛋", mainSafe: true },
   { file: "fan_57.gif", index: 57, title: "战术蠕动·大", category: "crawl", caption: "名场面「梵醺儿战术蠕动」大号巡逻态！", unlockHint: "AI 长时间思考或开启贴边巡逻", mainSafe: true },
