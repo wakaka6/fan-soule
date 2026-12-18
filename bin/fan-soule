@@ -45,7 +45,7 @@ case "$cmd" in
     # Launch native macOS floating pet app
     if ! pgrep -x FanSoule >/dev/null 2>&1; then
       open "$APP_BUNDLE"
-      echo "✨ Launched FanSoule.app (look at Kitty top edge / menu bar 🍷)"
+      echo "✨ Launched FanSoule.app (menu bar 🍷)"
     else
       echo "✨ FanSoule.app is already running"
     fi

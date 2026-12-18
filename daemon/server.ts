@@ -113,7 +113,7 @@ const config = JSON.parse(fs.readFileSync(CONFIG_PATH, "utf8"));
 const PORT = Number(process.env.FAN_SOULE_PORT || config.port || 19527);
 
 export interface UserSettings {
-  anchorMode: "focused" | "kitty" | "edge_right" | "dock_bottom" | "free";
+  anchorMode: "focused" | "edge_right" | "dock_bottom" | "free";
   windowEdge: "auto" | "top" | "bottom" | "right";
   windowXRatio: number;
   windowRightYRatio: number;
@@ -265,6 +265,9 @@ function loadUserSettings(): UserSettings {
     onboardingSeen: typeof saved.onboardingSeen === "boolean" ? saved.onboardingSeen : hasSavedFile,
     launchAtLogin: isLaunchAgentInstalled()
   };
+  if ((merged as any).anchorMode === "kitty") {
+    merged.anchorMode = "focused";
+  }
   const filteredWiggle = Array.isArray(merged.wiggleGifs)
     ? merged.wiggleGifs.filter((g) => VALID_WIGGLE_GIFS.has(g))
     : [];
@@ -286,6 +289,9 @@ function saveUserSettings(patch: Partial<UserSettings>): UserSettings {
     ...userSettings,
     ...patch
   };
+  if ((next as any).anchorMode === "kitty") {
+    next.anchorMode = "focused";
+  }
   next.scale = Math.min(1.5, Math.max(0.6, Number(next.scale || 1.0)));
   if (next.windowEdge !== "auto" && next.windowEdge !== "top" && next.windowEdge !== "bottom" && next.windowEdge !== "right") {
     next.windowEdge = "auto";

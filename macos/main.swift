@@ -796,10 +796,14 @@ struct HitRect {
 
 enum AnchorMode: String {
     case focused = "focused"
-    case kitty = "kitty"
     case edgeRight = "edge_right"
     case dockBottom = "dock_bottom"
     case free = "free"
+
+    static func fromSetting(_ raw: String) -> AnchorMode? {
+        if raw == "kitty" { return .focused }
+        return AnchorMode(rawValue: raw)
+    }
 }
 
 enum WindowEdge: String {
@@ -816,9 +820,6 @@ enum FullscreenPolicy: String {
 }
 
 struct ScreenContext {
-    var kittyBounds: CGRect?
-    var kittyScreen: NSScreen?
-    var kittyOccluded: Bool = false
     var frontmostWindowId: Int = 0
     var frontmostOwner: String = ""
     var frontmostBundleId: String = ""
@@ -1744,10 +1745,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
         // Anchor mode submenu
         let modeSubmenu = NSMenu()
         let modeConfigs: [(AnchorMode, String)] = [
-            (.focused, "跟随聚焦窗口"),
-            (.kitty, "仅贴 Kitty 窗口"),
+            (.focused, "跟随当前窗口"),
             (.edgeRight, "屏幕右侧边缘"),
-            (.dockBottom, "屏幕底部 Dock 上沿"),
+            (.dockBottom, "程序坞上沿"),
             (.free, "自由拖拽")
         ]
         for (mode, label) in modeConfigs {
@@ -2043,7 +2043,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
                 self.panel.makeKey()
             }
         case "setMode":
-            if let raw = body["mode"] as? String, let mode = AnchorMode(rawValue: raw) {
+            if let raw = body["mode"] as? String, let mode = AnchorMode.fromSetting(raw) {
                 self.applyMode(mode, persist: true)
             }
         case "setFullscreenPolicy":
@@ -2127,7 +2127,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
         case "applySettings":
             if let s = body["settings"] as? [String: Any] {
                 var needsMove = false
-                if let rawMode = s["anchorMode"] as? String, let mode = AnchorMode(rawValue: rawMode), mode != self.anchorMode {
+                if let rawMode = s["anchorMode"] as? String, let mode = AnchorMode.fromSetting(rawMode), mode != self.anchorMode {
                     self.anchorMode = mode
                     self.tempFreeOrigin = nil
                     for (m, item) in self.modeItems { item.state = (m == mode) ? .on : .off }
@@ -2217,7 +2217,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
             // Cache right-wall window rect once on dragStart so dragging NEVER queries CGWindowList at 60Hz!
             if self.lastSurfaceKind == "window_right_wall" {
                 let ctx = self.inspectScreenContext(primaryHeight: self.primaryDisplayHeight())
-                self.dragRightWallRect = (self.anchorMode == .kitty ? ctx.kittyBounds : ctx.frontmostBounds)
+                self.dragRightWallRect = ctx.frontmostBounds
             } else {
                 self.dragRightWallRect = nil
             }
@@ -2520,18 +2520,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
                 if !nearScreenRight && !nearScreenBottom {
                     tempFreeOrigin = nil
                     pinnedScreenID = nil
-                    let isKittyHit = hit.owner.lowercased().contains("kitty")
-                    let nextMode: AnchorMode = (anchorMode == .kitty && isKittyHit) ? .kitty : .focused
                     if hit.edge == .right {
                         let span = max(1, hit.rect.height - round(320 * scaleFactor))
                         windowRightYRatio = min(max((pf.minY - winBottomAppKit) / span, 0.05), 0.88)
                         applyWindowEdge(.right, persist: true)
                         postDaemon(path: "settings", payload: ["windowRightYRatio": Double(windowRightYRatio)])
-                        applyMode(nextMode, persist: true)
+                        applyMode(.focused, persist: true)
                         sendSnapToast("➡️ 贴到窗口右边探头啦～（上下可拖）")
                     } else {
-                        let minW: CGFloat = isKittyHit ? 460 : 420
-                        let barW = min(max(hit.rect.width, minW), bounds.width)
+                        let barW = min(max(hit.rect.width, 420), bounds.width)
                         let clampedX = min(max(hit.rect.origin.x, bounds.minX), bounds.maxX - barW)
                         let padX = 12 * scaleFactor
                         let usable = max(1, barW - dragPetWidth - padX * 2)
@@ -2542,7 +2539,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
                         webView.evaluateJavaScript(js, completionHandler: nil)
                         applyWindowEdge(hit.edge, persist: true)
                         postDaemon(path: "settings", payload: ["windowXRatio": Double(ratio)])
-                        applyMode(nextMode, persist: true)
+                        applyMode(.focused, persist: true)
                         sendSnapToast(hit.edge == .bottom ? "⬇️ 坐到窗口底边啦～（左右可拖）" : "⬆️ 爬回窗口顶沿啦～（左右可拖）")
                     }
                     return
@@ -2593,10 +2590,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
                 tempFreeOrigin = nil
                 pinnedScreenID = nil
                 let ratio = min(max((petCenterX - hit.rect.minX) / max(1, hit.rect.width), 0.0), 1.0)
-                let isKittyHit = hit.owner.lowercased().contains("kitty")
-                let nextMode: AnchorMode = (anchorMode == .kitty && isKittyHit) ? .kitty : .focused
                 applyWindowEdge(hit.edge, persist: true)
-                applyMode(nextMode, persist: true)
+                applyMode(.focused, persist: true)
                 let js = String(format: "window.__fanSnapRatio && window.__fanSnapRatio(%.3f);", Double(ratio))
                 webView.evaluateJavaScript(js, completionHandler: nil)
                 sendSnapToast("🎯 爬回窗口边边啦～")
@@ -2992,7 +2987,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
 
         var frontCandidates: [CandidateWin] = []
         var firstRealWindow: CandidateWin? = nil
-        var largeOccludingRect: CGRect? = nil
 
         let selfPid = ProcessInfo.processInfo.processIdentifier
         for win in list {
@@ -3029,21 +3023,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
             let nameMatches = (!frontAppName.isEmpty && lowerOwner == frontAppName.lowercased())
             if frontAppPid == nil || pidMatches || nameMatches {
                 frontCandidates.append(cand)
-            }
-
-            if lowerOwner == "kitty" && ctx.kittyBounds == nil {
-                if let occ = largeOccludingRect {
-                    let kittyTopStrip = CGRect(x: rect.minX + 20, y: rect.minY, width: max(40, rect.width - 40), height: 40)
-                    if occ.intersects(kittyTopStrip) && occ.width >= rect.width * 0.85 {
-                        ctx.kittyOccluded = true
-                    }
-                }
-                if !ctx.kittyOccluded {
-                    ctx.kittyBounds = rect
-                    ctx.kittyScreen = scr
-                }
-            } else if largeOccludingRect == nil && (w >= scr.visibleFrame.width * 0.82 && h >= scr.visibleFrame.height * 0.78) {
-                largeOccludingRect = rect
             }
         }
 
@@ -3483,19 +3462,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
             scheduleFrame(target, force: force)
             setEffectiveMode("dock_bottom", hasSupport: true, surface: "dock_bottom")
 
-        case .kitty:
-            if let kb = ctx.kittyBounds, let targetScreen = ctx.kittyScreen {
-                placeOnWindowRect(kb, screen: targetScreen, minWidth: 460, effectiveBarMode: "kitty_bar")
-                return
-            }
-            let vis = activeScreen.visibleFrame
-            let w: CGFloat = round(440 * scaleFactor)
-            let h: CGFloat = round(320 * scaleFactor)
-            let clampedY = round(vis.minY + (vis.height - h) * edgeYRatio)
-            let target = NSRect(x: round(vis.maxX - w), y: clampedY, width: w, height: h)
-            scheduleFrame(target, force: force)
-            setEffectiveMode("edge_right", hasSupport: false, surface: "side_wall")
-
         case .edgeRight:
             let edgeScr = screen(forDisplayID: pinnedScreenID) ?? activeScreen
             let vis = edgeScr.visibleFrame
@@ -3621,7 +3587,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
     @objc func selectWindowEdge(_ sender: NSMenuItem) {
         if let raw = sender.representedObject as? String, let edge = WindowEdge(rawValue: raw) {
             applyWindowEdge(edge, persist: true)
-            if anchorMode != .focused && anchorMode != .kitty {
+            if anchorMode != .focused {
                 applyMode(.focused, persist: true)
             }
         }
@@ -3781,7 +3747,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
 
     // MARK: - Menu Actions
     @objc func selectMode(_ sender: NSMenuItem) {
-        if let raw = sender.representedObject as? String, let mode = AnchorMode(rawValue: raw) {
+        if let raw = sender.representedObject as? String, let mode = AnchorMode.fromSetting(raw) {
             applyMode(mode, persist: true)
         }
     }
@@ -3898,10 +3864,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
         // Consolidated placement submenu (anchor mode + in-window position)
         let placeSub = NSMenu()
         let modeList: [(AnchorMode, String)] = [
-            (.focused, "跟随聚焦窗口"),
-            (.kitty, "仅贴 Kitty 窗口"),
+            (.focused, "跟随当前窗口"),
             (.edgeRight, "屏幕右侧边缘"),
-            (.dockBottom, "屏幕底部 Dock 上沿"),
+            (.dockBottom, "程序坞上沿"),
             (.free, "自由拖拽")
         ]
         for (m, label) in modeList {
