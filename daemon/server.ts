@@ -42,6 +42,7 @@ import {
   unlockAllGalleryGifs
 } from "./memory.ts";
 import { scanMacOsKnowledgeGraph } from "./iknow.ts";
+import { checkAntigravityStatus } from "./antigravity.ts";
 import {
   ACHIEVEMENTS,
   COCKTAILS,
@@ -83,6 +84,7 @@ import {
   fetchAvailableLlmModels,
   generateLivingLine,
   getLlmCacheStats,
+  isLlmConfigured,
   isRecentInternalLlmCall,
   maybeAutoConsolidateMemory,
   maybeReflectWarmSession,
@@ -132,6 +134,7 @@ export interface UserSettings {
   llmModel: string;
   llmBaseUrl: string;
   llmApiKey: string;
+  onboardingSeen: boolean;
   computerUseEnabled: boolean;
   computerUseModel: string;
   computerUseBaseUrl: string;
@@ -174,9 +177,10 @@ const DEFAULT_SETTINGS: UserSettings = {
   appSceneSync: true,
   magpieEnabled: true,
   llmEnabled: true,
-  llmModel: "auto/claude-haiku-5-5",
+  llmModel: "",
   llmBaseUrl: "",
   llmApiKey: "",
+  onboardingSeen: false,
   computerUseEnabled: false,
   computerUseModel: "",
   computerUseBaseUrl: "",
@@ -246,8 +250,10 @@ ${programArgs}
 
 function loadUserSettings(): UserSettings {
   let saved: Partial<UserSettings> = {};
+  let hasSavedFile = false;
   try {
     if (fs.existsSync(USER_SETTINGS_PATH)) {
+      hasSavedFile = true;
       saved = JSON.parse(fs.readFileSync(USER_SETTINGS_PATH, "utf8"));
     }
   } catch {
@@ -256,6 +262,7 @@ function loadUserSettings(): UserSettings {
   const merged: UserSettings = {
     ...DEFAULT_SETTINGS,
     ...saved,
+    onboardingSeen: typeof saved.onboardingSeen === "boolean" ? saved.onboardingSeen : hasSavedFile,
     launchAtLogin: isLaunchAgentInstalled()
   };
   const filteredWiggle = Array.isArray(merged.wiggleGifs)
@@ -291,9 +298,10 @@ function saveUserSettings(patch: Partial<UserSettings>): UserSettings {
   next.sedentaryMinutes = Math.min(180, Math.max(5, Number(next.sedentaryMinutes || 45)));
   next.longThinkingSeconds = Math.min(180, Math.max(10, Number(next.longThinkingSeconds || 45)));
   next.llmEnabled = next.llmEnabled !== false;
-  next.llmModel = String(next.llmModel ?? DEFAULT_SETTINGS.llmModel).trim() || DEFAULT_SETTINGS.llmModel;
+  next.llmModel = String(next.llmModel ?? "").trim();
   next.llmBaseUrl = String(next.llmBaseUrl ?? "").trim();
   next.llmApiKey = String(next.llmApiKey ?? "").trim();
+  next.onboardingSeen = Boolean(next.onboardingSeen);
   const prevCuEnabled = userSettings.computerUseEnabled;
   next.computerUseEnabled = next.computerUseEnabled === true;
   next.computerUseModel = String(next.computerUseModel ?? "").trim();
@@ -446,6 +454,7 @@ interface PetSnapshot {
     status: string;
   };
   computerUse: ComputerUiState;
+  llmReady: boolean;
   settings: UserSettings;
 }
 
@@ -1378,8 +1387,8 @@ function getLlmConfig(): LlmConfig {
     enabled: Boolean(userSettings.llmEnabled),
     baseUrl: String(userSettings.llmBaseUrl || ""),
     apiKey: String(userSettings.llmApiKey || ""),
-    model: String(userSettings.llmModel || "auto/claude-haiku-5-5"),
-    magpieUrl: magpieStatus.gatewayUrl || "http://127.0.0.1:3425"
+    model: String(userSettings.llmModel || "").trim(),
+    magpieUrl: magpieStatus.connected ? (magpieStatus.gatewayUrl || "") : ""
   };
 }
 
@@ -1388,13 +1397,13 @@ function getComputerUseLlmConfig(): LlmConfig {
     enabled: Boolean(userSettings.llmEnabled && userSettings.computerUseEnabled),
     baseUrl: String(userSettings.computerUseBaseUrl || userSettings.llmBaseUrl || ""),
     apiKey: String(userSettings.computerUseApiKey || userSettings.llmApiKey || ""),
-    model: String(userSettings.computerUseModel || userSettings.llmModel || "auto/claude-haiku-5-5"),
-    magpieUrl: magpieStatus.gatewayUrl || "http://127.0.0.1:3425"
+    model: String(userSettings.computerUseModel || userSettings.llmModel || "").trim(),
+    magpieUrl: magpieStatus.connected ? (magpieStatus.gatewayUrl || "") : ""
   };
 }
 
 // Living speech helper: animations fire immediately (0ms lag); LLM crafts a fresh, memory-aware,
-// BAC-flavored line asynchronously, falling back cleanly to local curated lines if offline/busy!
+// BAC-flavored line asynchronously, falling back cleanly to local curated lines if offline/unconfigured/busy!
 function speakLiving(
   eventType: string,
   eventDetail: string,
@@ -1404,7 +1413,8 @@ function speakLiving(
   bypassRateLimit = false
 ) {
   if (!userSettings.bubblesEnabled) return;
-  if (!userSettings.llmEnabled) {
+  const llmCfg = getLlmConfig();
+  if (!isLlmConfigured(llmCfg)) {
     if (fallbackText) sendBubble(fallbackText, tone, durationMs);
     return;
   }
@@ -1784,6 +1794,7 @@ function buildSnapshot(): PetSnapshot {
       };
     })(),
     computerUse: computerRuntime.getUiState(),
+    llmReady: isLlmConfigured(getLlmConfig()),
     settings: userSettings
   };
 }
@@ -3204,49 +3215,8 @@ interface PendingMagpieSession {
 }
 
 const pendingMagpieSessions = new Map<string, PendingMagpieSession>();
-const alertedAgStepBySession = new Map<string, number>();
-
-function inspectAntigravityTranscript(sessionId: string): { state: "working" | "done" | "unknown"; stepIndex: number } {
-  const cleanId = sessionId.trim();
-  if (!cleanId || !/^[a-zA-Z0-9_-]{8,64}$/.test(cleanId)) {
-    return { state: "unknown", stepIndex: 0 };
-  }
-  const p = path.join(os.homedir(), ".gemini", "antigravity", "brain", cleanId, ".system_generated", "logs", "transcript.jsonl");
-  try {
-    const st = fs.statSync(p);
-    if (st.size === 0) return { state: "unknown", stepIndex: 0 };
-    const readLen = Math.min(st.size, 32768);
-    const fd = fs.openSync(p, "r");
-    let tail = "";
-    try {
-      const buf = Buffer.allocUnsafe(readLen);
-      fs.readSync(fd, buf, 0, readLen, st.size - readLen);
-      tail = buf.toString("utf8");
-    } finally {
-      fs.closeSync(fd);
-    }
-    const lines = tail.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-    for (let i = lines.length - 1; i >= 0; i--) {
-      try {
-        const obj = JSON.parse(lines[i]);
-        const stepIndex = Number(obj?.step_index || 0);
-        const type = String(obj?.type || "");
-        const status = String(obj?.status || "");
-        const hasToolCalls = Array.isArray(obj?.tool_calls) && obj.tool_calls.length > 0;
-        const hasContent = typeof obj?.content === "string" && obj.content.trim().length > 0;
-        if (type === "PLANNER_RESPONSE" && status === "DONE" && !hasToolCalls && hasContent) {
-          return { state: "done", stepIndex };
-        }
-        return { state: "working", stepIndex };
-      } catch {
-        // incomplete first chunk line if truncated; continue upward
-      }
-    }
-    return { state: "unknown", stepIndex: 0 };
-  } catch {
-    return { state: "unknown", stepIndex: 0 };
-  }
-}
+const alertedAgKeyBySession = new Map<string, string>();
+let settlingMagpie = false;
 
 function finalizeMagpieSessionDone(s: PendingMagpieSession) {
   const shortSess = s.session ? s.session.slice(0, 4) : "live";
@@ -3303,66 +3273,86 @@ function settleMagpieAgentStatus(s: PendingMagpieSession, status: "done" | "idle
   broadcastSnapshot();
 }
 
-function checkSettledMagpieSessions() {
-  if (pendingMagpieSessions.size === 0) return;
-  const now = Date.now();
-  const TOOL_STOPS = new Set(["tool_use", "tool_calls", "function_call"]);
-  const FINAL_STOPS = new Set(["end_turn", "stop"]);
+async function checkSettledMagpieSessions() {
+  if (settlingMagpie || pendingMagpieSessions.size === 0) return;
+  settlingMagpie = true;
+  try {
+    const now = Date.now();
+    const TOOL_STOPS = new Set(["tool_use", "tool_calls", "function_call"]);
+    const FINAL_STOPS = new Set(["end_turn", "stop"]);
+    const hasOfficialAgApi = Boolean(
+      process.env.ANTIGRAVITY_LS_ADDRESS?.trim() && process.env.ANTIGRAVITY_CSRF_TOKEN?.trim()
+    );
 
-  for (const [key, s] of [...pendingMagpieSessions.entries()]) {
-    const quietMs = now - s.lastRowAt;
-    const isAg = s.agent.toLowerCase().includes("antigravity");
+    const activeAgCount = [...pendingMagpieSessions.values()].filter(
+      (x) => x.agent.toLowerCase().includes("antigravity") && (now - x.lastRowAt < 35_000)
+    ).length;
 
-    if (isAg && s.session) {
-      const tr = inspectAntigravityTranscript(s.session);
-      if (tr.state === "done") {
-        const prevAlerted = alertedAgStepBySession.get(s.session) ?? -1;
-        pendingMagpieSessions.delete(key);
-        if (tr.stepIndex > prevAlerted) {
-          alertedAgStepBySession.set(s.session, tr.stepIndex);
+    for (const [key, s] of [...pendingMagpieSessions.entries()]) {
+      const quietMs = now - s.lastRowAt;
+      const isAg = s.agent.toLowerCase().includes("antigravity");
+
+      if (isAg && s.session) {
+        const st = await checkAntigravityStatus(s.session);
+        if (st.state === "done") {
+          if (st.isSubagent) {
+            pendingMagpieSessions.delete(key);
+            settleMagpieAgentStatus(s, "done");
+            continue;
+          }
+          // Standalone fallback (no ConversationService env): wait while other Antigravity sessions are active
+          if (!hasOfficialAgApi && activeAgCount > 1 && quietMs < 15 * 60_000) {
+            continue;
+          }
+          const prevKey = alertedAgKeyBySession.get(s.session) ?? "";
+          pendingMagpieSessions.delete(key);
+          if (st.changeKey && st.changeKey !== prevKey) {
+            alertedAgKeyBySession.set(s.session, st.changeKey);
+            finalizeMagpieSessionDone(s);
+          } else {
+            settleMagpieAgentStatus(s, "done");
+          }
+          continue;
+        }
+        if (st.state === "working") {
+          const maxQuiet = hasOfficialAgApi ? 15 * 60_000 : 180_000;
+          if (quietMs > maxQuiet) {
+            pendingMagpieSessions.delete(key);
+            settleMagpieAgentStatus(s, "idle");
+          }
+          continue;
+        }
+        if (quietMs >= 28_000) {
+          pendingMagpieSessions.delete(key);
           finalizeMagpieSessionDone(s);
-        } else {
-          settleMagpieAgentStatus(s, "done");
         }
         continue;
       }
-      if (tr.state === "working") {
-        // Still executing tool calls or thinking! Keep working unless truly abandoned (>180s quiet)
-        if (quietMs > 180_000) {
+
+      // Non-Antigravity Magpie agents (Cursor / Claude / Codex / Zed / etc.)
+      if (TOOL_STOPS.has(s.lastStop)) {
+        if (quietMs > 150_000) {
           pendingMagpieSessions.delete(key);
           settleMagpieAgentStatus(s, "idle");
         }
         continue;
       }
-      // Fallback if transcript file unavailable: require 28s of complete silence
-      if (quietMs >= 28_000) {
+      if (FINAL_STOPS.has(s.lastStop) && quietMs >= 3500) {
         pendingMagpieSessions.delete(key);
         finalizeMagpieSessionDone(s);
+        continue;
       }
-      continue;
-    }
-
-    // Non-Antigravity Magpie agents (Cursor / Claude / Codex / Zed / etc.)
-    if (TOOL_STOPS.has(s.lastStop)) {
-      if (quietMs > 150_000) {
+      if (!s.lastStop && quietMs >= 25_000) {
         pendingMagpieSessions.delete(key);
-        settleMagpieAgentStatus(s, "idle");
-      }
-      continue;
-    }
-    if (FINAL_STOPS.has(s.lastStop) && quietMs >= 3500) {
-      pendingMagpieSessions.delete(key);
-      finalizeMagpieSessionDone(s);
-      continue;
-    }
-    if (!s.lastStop && quietMs >= 25_000) {
-      pendingMagpieSessions.delete(key);
-      if (s.totalDurationMs >= 4000 || s.calls >= 2) {
-        finalizeMagpieSessionDone(s);
-      } else {
-        settleMagpieAgentStatus(s, "idle");
+        if (s.totalDurationMs >= 4000 || s.calls >= 2) {
+          finalizeMagpieSessionDone(s);
+        } else {
+          settleMagpieAgentStatus(s, "idle");
+        }
       }
     }
+  } finally {
+    settlingMagpie = false;
   }
 }
 
@@ -3444,9 +3434,9 @@ async function syncMagpieUsage() {
     const isAgRow = r.agent.toLowerCase().includes("antigravity");
     let alreadySettledAg = false;
     if (!r.isError && isAgRow && r.session) {
-      const trNow = inspectAntigravityTranscript(r.session);
-      const prevAlerted = alertedAgStepBySession.get(r.session) ?? -1;
-      if (trNow.state === "done" && trNow.stepIndex <= prevAlerted) {
+      const stNow = await checkAntigravityStatus(r.session);
+      const prevKey = alertedAgKeyBySession.get(r.session) ?? "";
+      if (stNow.state === "done" && stNow.changeKey && stNow.changeKey === prevKey) {
         alreadySettledAg = true;
       }
     }
@@ -3627,7 +3617,7 @@ function syncT3Code() {
 setInterval(() => {
   void syncHerdr();
   syncT3Code();
-  checkSettledMagpieSessions();
+  void checkSettledMagpieSessions();
 }, 2000);
 
 setInterval(() => {
@@ -4083,6 +4073,17 @@ const server = Bun.serve({
       });
     }
 
+    if (url.pathname === "/memory/iknow/clear" && req.method === "POST") {
+      setMacOsKnowledgeSnapshot(null);
+      resetLlmSession();
+      return Response.json({
+        ok: true,
+        notebook: getNotebook(),
+        graph: getUnifiedProfileGraph(userSettings.macosKnowledgeGraphEnabled),
+        cacheStats: getLlmCacheStats()
+      });
+    }
+
     if (url.pathname === "/memory/fact" && req.method === "DELETE") {
       const id = url.searchParams.get("id") || "";
       const dismissed = dismissProfileFact(id);
@@ -4112,17 +4113,46 @@ const server = Bun.serve({
     }
 
     if (url.pathname === "/llm/models" && req.method === "GET") {
-      const models = await fetchAvailableLlmModels(getLlmConfig());
-      return Response.json({ ok: true, models, activeModel: userSettings.llmModel });
+      const cfg = getLlmConfig();
+      const base = userSettings.llmBaseUrl.trim();
+      const hasKey = Boolean(userSettings.llmApiKey.trim());
+      const isLocalUrl = /^https?:\/\/(127\.0\.0\.1|localhost|0\.0\.0\.0|\[::1\])(?::\d+)?/i.test(base);
+      const needsKey = Boolean(base && !isLocalUrl && !hasKey);
+      const configured = isLlmConfigured(cfg) && !needsKey;
+      const source = base ? "custom" : (magpieStatus.connected ? "magpie" : "none");
+      const models = isLlmConfigured(cfg) ? await fetchAvailableLlmModels(cfg) : [];
+      return Response.json({ ok: true, configured, needsKey, source, models, activeModel: userSettings.llmModel });
     }
 
     if (url.pathname === "/llm/test" && req.method === "POST") {
       const body = await req.json().catch(() => ({}));
+      const cfg = getLlmConfig();
+      const base = userSettings.llmBaseUrl.trim();
+      const isLocalUrl = /^https?:\/\/(127\.0\.0\.1|localhost|0\.0\.0\.0|\[::1\])(?::\d+)?/i.test(base);
+      if (base && !isLocalUrl && !userSettings.llmApiKey.trim()) {
+        return Response.json({
+          ok: false,
+          needsKey: true,
+          error: "还差一步：把你的 API 密钥粘贴到上面的输入框里，再点一次「试说一句」即可",
+          cacheStats: getLlmCacheStats()
+        }, { status: 400 });
+      }
+      if (!isLlmConfigured(cfg)) {
+        const localLine = greetForTimeOfDay();
+        broadcast({ type: "bubble", text: localLine, tone: "normal", durationMs: 5200 });
+        return Response.json({
+          ok: true,
+          localOnly: true,
+          line: localLine,
+          hint: "未配置 AI 也能直接用本地台词～想解锁自由聊天，上面点选一个 AI 服务并填入密钥即可",
+          cacheStats: getLlmCacheStats()
+        });
+      }
       const promptHint = String(body?.hint || "像熟络的酒友一样随口打个招呼，可以结合当前时间或小酒本里的记忆");
       const line = await generateLivingLine(
-        getLlmConfig(),
+        cfg,
         {
-          eventType: "朋友想听醺儿随口说一句",
+          eventType: "达令想听醺儿随口说一句",
           eventDetail: promptHint,
           bac,
           mood: currentMood,
@@ -4139,7 +4169,7 @@ const server = Bun.serve({
         broadcast({ type: "bubble", text: line, tone: "success", durationMs: 5600 });
         return Response.json({ ok: true, line, cacheStats: getLlmCacheStats() });
       }
-      return Response.json({ ok: false, error: "LLM 未响应（请检查 Magpie 网关或模型配置）", cacheStats: getLlmCacheStats() }, { status: 502 });
+      return Response.json({ ok: false, error: "模型未响应（请检查接口地址、API 密钥或模型名称）", cacheStats: getLlmCacheStats() }, { status: 502 });
     }
 
     if (url.pathname === "/timer" && req.method === "POST") {
@@ -4618,7 +4648,24 @@ const server = Bun.serve({
       } else {
         ws.send(JSON.stringify({ type: "snapshot", state: buildSnapshot() }));
       }
-      speakLiving("刚在屏幕边迎候达令上线", "像万魔殿的酒之恶魔见到最爱的达令一样甜俏打招呼，可结合当前时段或小酒本记忆", greetForTimeOfDay(), "normal", 5000);
+      if (!userSettings.onboardingSeen) {
+        // Gentle, non-blocking one-time welcome for brand-new users (waits ~2.2s so Magpie probe finishes first)
+        setTimeout(() => {
+          if (userSettings.onboardingSeen) return;
+          saveUserSettings({ onboardingSeen: true });
+          if (!isLlmConfigured(getLlmConfig())) {
+            sendBubble(
+              "初次见面达令♪ 听歌、轮盘、喝酒现在就能玩～想解锁 AI 自由聊天，右键点「偏好设置」填个密钥就行（不填也不影响）🍷",
+              "success",
+              8500
+            );
+          } else {
+            speakLiving("刚在屏幕边迎候达令上线", "像万魔殿的酒之恶魔见到最爱的达令一样甜俏打招呼，可结合当前时段或小酒本记忆", greetForTimeOfDay(), "normal", 5000);
+          }
+        }, 2200);
+      } else {
+        speakLiving("刚在屏幕边迎候达令上线", "像万魔殿的酒之恶魔见到最爱的达令一样甜俏打招呼，可结合当前时段或小酒本记忆", greetForTimeOfDay(), "normal", 5000);
+      }
     },
     close(ws: ServerWebSocket<WsRole>) {
       if (ws.data?.role === "host") {

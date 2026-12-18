@@ -369,18 +369,13 @@ final class ComputerUseBridge: NSObject, URLSessionWebSocketDelegate {
             return
         }
 
-        let flippedNow = manualAX.enableIfNeeded(app: targetApp, force: false)
-        if flippedNow { usleep(140_000) }
+        manualAX.enableIfNeeded(app: targetApp)
         let pid = targetApp.processIdentifier
         executor.lastTargetPID = pid
         let axApp = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(axApp, 0.08)
 
-        var walk = cuWalkAXElements(appEl: axApp, pid: pid, limit: limit)
-        if walk.pageText.isEmpty && (flippedNow || (walk.elements.count <= 6 && manualAX.enableIfNeeded(app: targetApp, force: true))) {
-            usleep(220_000)
-            walk = cuWalkAXElements(appEl: axApp, pid: pid, limit: limit)
-        }
+        let walk = cuWalkAXElements(appEl: axApp, pid: pid, limit: limit)
 
         observeSeq += 1
         let curObserveId = observeSeq
@@ -400,8 +395,6 @@ final class ComputerUseBridge: NSObject, URLSessionWebSocketDelegate {
             "windows": listVisibleApps(),
             "axMs": round(walk.elapsedMs * 100) / 100
         ]
-        if !walk.pageText.isEmpty { payload["pageText"] = walk.pageText }
-        if let pct = walk.scrollPct { payload["scrollPct"] = pct }
 
         if !withScreenshot {
             payload["elapsedMs"] = round((Double(DispatchTime.now().uptimeNanoseconds &- t0) / 1_000_000.0) * 100) / 100

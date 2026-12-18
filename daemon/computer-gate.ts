@@ -27,8 +27,6 @@ export interface ObserveResult {
   bundleId?: string;
   pid?: number;
   windowTitle?: string;
-  pageText?: string;
-  scrollPct?: number;
   elements?: AxElement[];
   truncated?: boolean;
   windows?: Array<{ app: string; bundleId: string; pid: number; title: string }>;
@@ -71,9 +69,6 @@ export interface ActResult {
   windowTitle?: string;
   value?: string;
   waitedMs?: number;
-  scrollBefore?: number;
-  scrollAfter?: number;
-  moved?: boolean;
   elapsedMs?: number;
   error?: string;
   detail?: string;
@@ -307,21 +302,14 @@ export function formatObserveForLlm(res: ObserveResult): string {
     return `观测失败: ${res.error || "unknown"}${res.hint ? ` (${res.hint})` : ""}`;
   }
   const lines: string[] = [];
-  const scrollInfo = typeof res.scrollPct === "number" ? ` | 滚动位置: ${res.scrollPct}%` : "";
   lines.push(
     `[observe #${res.observeId}] 应用: ${res.app || "?"}` +
       (res.windowTitle ? ` | 窗口: ${res.windowTitle}` : "") +
-      scrollInfo +
       ` | 耗时: ${res.elapsedMs ?? res.axMs ?? 0}ms`
   );
-  if (res.pageText && res.pageText.trim()) {
-    lines.push("--- 当前视口可读文本 ---");
-    lines.push(res.pageText.trim().slice(0, 2600));
-    lines.push("--- 当前视口可交互控件 ---");
-  }
   const els = res.elements || [];
   if (els.length === 0) {
-    lines.push("（未读取到可用 AX 控件；若页面正在加载请先 wait(1000) 再 observe，或传 with_screenshot=true 看图）");
+    lines.push("（未读取到可用 AX 控件，可传 with_screenshot=true 抓取后台窗口画面）");
   } else {
     for (const el of els) {
       const roleShort = el.role.replace(/^AX/, "");
@@ -333,14 +321,14 @@ export function formatObserveForLlm(res: ObserveResult): string {
       if (el.dialog) parts.push(`dialog="${el.dialog.slice(0, 60)}"`);
       lines.push(parts.join(" "));
     }
-    if (res.truncated) lines.push("…(列表已按预算截断，优先展示当前视口主内容与顶层控件)");
+    if (res.truncated) lines.push("…(列表已按预算截断，优先展示顶层可交互控件)");
   }
   if (res.screenshot) {
-    lines.push(`[已附带单帧截图 ${res.screenshot.width}x${res.screenshot.height}，耗时 ${res.screenshot.captureMs}ms]`);
+    lines.push(`[已附带后台窗口单帧截图 ${res.screenshot.width}x${res.screenshot.height}，耗时 ${res.screenshot.captureMs}ms]`);
   } else if (res.screenshotSkipped) {
     lines.push(`[已跳过截图: ${res.screenshotSkipped}（检测到密码输入保护）]`);
   } else if (res.screenshotError) {
-    lines.push(`[截图失败: ${res.screenshotError}]`);
+    lines.push(`[截图失败: ${res.screenshotError}（请在设置 → 桌面操控中点击「授权屏幕录制」）]`);
   }
   if (res.windows && res.windows.length > 0) {
     const names = res.windows.slice(0, 8).map((w) => w.app).filter(Boolean);

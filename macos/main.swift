@@ -842,17 +842,26 @@ class PetPanel: NSPanel {
         if allowKeyInput && event.type == .keyDown {
             let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
             let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
+            var action: Selector? = nil
             if mods == .command {
                 switch key {
-                case "v": if NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: self) { return true }
-                case "c": if NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: self) { return true }
-                case "x": if NSApp.sendAction(#selector(NSText.cut(_:)), to: nil, from: self) { return true }
-                case "a": if NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: self) { return true }
-                case "z": if NSApp.sendAction(Selector(("undo:")), to: nil, from: self) { return true }
+                case "v": action = #selector(NSText.paste(_:))
+                case "c": action = #selector(NSText.copy(_:))
+                case "x": action = #selector(NSText.cut(_:))
+                case "a": action = #selector(NSText.selectAll(_:))
+                case "z": action = Selector(("undo:"))
                 default: break
                 }
             } else if mods == [.command, .shift] && key == "z" {
-                if NSApp.sendAction(Selector(("redo:")), to: nil, from: self) { return true }
+                action = Selector(("redo:"))
+            }
+            if let sel = action {
+                if let fr = self.firstResponder, NSApp.sendAction(sel, to: fr, from: self) {
+                    return true
+                }
+                if NSApp.sendAction(sel, to: nil, from: self) {
+                    return true
+                }
             }
         }
         return super.performKeyEquivalent(with: event)
@@ -1262,13 +1271,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
     }
 
     @objc func handleSpaceOrAppChange() {
-        let justOpenedChat = (Date().timeIntervalSince1970 - chatOpenedAt) < 0.65
+        let justOpenedChat = (Date().timeIntervalSince1970 - max(chatOpenedAt, chatSpotlightOpenedAt)) < 0.75
         if panel.allowKeyInput, !justOpenedChat,
            let front = NSWorkspace.shared.frontmostApplication,
-           front.processIdentifier != ProcessInfo.processInfo.processIdentifier {
-            panel.allowKeyInput = false
-            chatPrevApp = nil
-            webView.evaluateJavaScript("window.__fanCloseChat && window.__fanCloseChat();", completionHandler: nil)
+           front.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+           front.activationPolicy == .regular {
+            // Only let JS dismiss if Spotlight/chat is empty & idle (never destroy drafts, open reports, or clipboard-manager pastes!)
+            webView.evaluateJavaScript("window.__fanAppDeactivated && window.__fanAppDeactivated();", completionHandler: nil)
         }
         updateWindowPosition(force: true)
         if !isHiddenPet && !isAutoHiddenForFullscreen {
@@ -1488,13 +1497,46 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
         panel.ignoresMouseEvents = false
         updatePanelLevel()
         panel.orderFrontRegardless()
-        // Activate without bringing background Settings/Receipt/Gallery windows to front on Cmd+G
-        NSApp.activate()
+        // Must use ignoringOtherApps: true so macOS 14+ actually activates FanSoule from global hotkey / panel click,
+        // while keeping any background Settings/Receipt/Gallery windows ordered behind.
+        NSApp.activate(ignoringOtherApps: true)
         if keepSettingsBehind { settingsWindow?.orderBack(nil) }
         if keepReceiptBehind { receiptWindow?.orderBack(nil) }
         if keepGalleryBehind { galleryWindow?.orderBack(nil) }
         panel.makeKeyAndOrderFront(nil)
-        panel.makeFirstResponder(webView)
+        if let fr = panel.firstResponder as? NSView, fr.isDescendant(of: webView) {
+            // Already focused inside WKWebView / WKContentView — don't disrupt IME or selection
+        } else {
+            panel.makeFirstResponder(webView)
+        }
+    }
+
+    private func enterChatSpotlight(capturePrevApp: Bool) {
+        let now = Date().timeIntervalSince1970
+        chatOpenedAt = now
+        chatSpotlightOpenedAt = now
+        if capturePrevApp,
+           let front = NSWorkspace.shared.frontmostApplication,
+           front.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+           front.activationPolicy == .regular {
+            chatPrevApp = front
+        }
+        if !isChatSpotlightMode {
+            isChatSpotlightMode = true
+            let curScr = screenForAppKitPoint(NSEvent.mouseLocation)
+            chatSpotlightScreenID = displayID(of: curScr)
+            updatePanelLevel()
+            updateWindowPosition(force: true)
+        }
+        activateChatPanelFocus()
+        // Re-assert key focus once after WindowServer finishes async .accessory activation
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { [weak self] in
+            guard let self = self, self.panel.allowKeyInput, self.isChatSpotlightMode else { return }
+            if !self.panel.isKeyWindow || !NSApp.isActive {
+                self.activateChatPanelFocus()
+            }
+            self.webView.evaluateJavaScript("window.__fanFocusChatInput && window.__fanFocusChatInput();", completionHandler: nil)
+        }
     }
 
     @objc func openQuickChat() {
@@ -1507,27 +1549,23 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
         let now = Date().timeIntervalSince1970
         chatOpenedAt = now
         if let front = NSWorkspace.shared.frontmostApplication,
-           front.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+           front.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+           front.activationPolicy == .regular {
             chatPrevApp = front
         }
         if chatSpotlightEnabled {
-            isChatSpotlightMode = true
-            let curScr = screenForAppKitPoint(NSEvent.mouseLocation)
-            chatSpotlightScreenID = displayID(of: curScr)
-            chatSpotlightOpenedAt = now
-            updatePanelLevel()
-            updateWindowPosition(force: true)
-        }
-        activateChatPanelFocus()
-        webView.evaluateJavaScript("window.__fanOpenChat && window.__fanOpenChat();", completionHandler: nil)
-        // Re-assert key/firstResponder after WindowServer finishes async .accessory app activation
-        for delay in [0.05, 0.14] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            enterChatSpotlight(capturePrevApp: false)
+        } else {
+            activateChatPanelFocus()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { [weak self] in
                 guard let self = self, self.panel.allowKeyInput else { return }
-                self.activateChatPanelFocus()
+                if !self.panel.isKeyWindow || !NSApp.isActive {
+                    self.activateChatPanelFocus()
+                }
                 self.webView.evaluateJavaScript("window.__fanFocusChatInput && window.__fanFocusChatInput();", completionHandler: nil)
             }
         }
+        webView.evaluateJavaScript("window.__fanOpenChat && window.__fanOpenChat();", completionHandler: nil)
     }
 
     func closeQuickChat(restoreFocus: Bool) {
@@ -1898,17 +1936,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
 
         panel.contentView = webView
         panel.orderFrontRegardless()
-
-        NotificationCenter.default.addObserver(
-            forName: NSWindow.didResignKeyNotification,
-            object: panel,
-            queue: .main
-        ) { [weak self] _ in
-            guard let self = self, self.isChatSpotlightMode else { return }
-            let sinceOpen = Date().timeIntervalSince1970 - max(self.chatOpenedAt, self.chatSpotlightOpenedAt)
-            if sinceOpen < 0.65 { return }
-            self.webView.evaluateJavaScript("window.__fanCloseChat && window.__fanCloseChat();", completionHandler: nil)
-        }
     }
 
     func loadWebView() {
@@ -1995,16 +2022,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
         case "setChatSpotlight":
             if let active = body["active"] as? Bool {
                 if active {
-                    let now = Date().timeIntervalSince1970
-                    if !self.isChatSpotlightMode {
-                        self.isChatSpotlightMode = true
-                        let curScr = self.screenForAppKitPoint(NSEvent.mouseLocation)
-                        self.chatSpotlightScreenID = self.displayID(of: curScr)
-                        self.chatSpotlightOpenedAt = now
-                        self.updatePanelLevel()
-                        self.updateWindowPosition(force: true)
-                    }
-                    self.activateChatPanelFocus()
+                    self.enterChatSpotlight(capturePrevApp: true)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in
                         self?.webView.evaluateJavaScript("window.__fanChatSpotlightReady && window.__fanChatSpotlightReady();", completionHandler: nil)
                     }
@@ -2071,6 +2089,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
             self.setAudioMeterActive(playing)
         case "requestAX":
             self.actionRequestAX()
+        case "requestScreenCapture":
+            _ = CGRequestScreenCaptureAccess()
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+                NSWorkspace.shared.open(url)
+            }
         case "openAudioPrivacy":
             if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture") {
                 NSWorkspace.shared.open(url)
@@ -3252,8 +3275,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNa
             let spotScr = screen(forDisplayID: chatSpotlightScreenID) ?? activeScreen
             let bounds = ctx.isNativeFullscreen ? spotScr.frame : spotScr.visibleFrame
             let spotScale = max(0.92, min(1.18, scaleFactor))
-            let spotW = min(round(520 * spotScale), bounds.width - 32)
-            let spotH = min(round(540 * spotScale), bounds.height - 32)
+            let spotW = min(round(540 * spotScale), bounds.width - 32)
+            let spotH = min(round(560 * spotScale), bounds.height - 32)
             let x = round(bounds.midX - spotW * 0.5)
             let y = round(bounds.midY - spotH * 0.5)
             let target = NSRect(x: x, y: y, width: spotW, height: spotH)

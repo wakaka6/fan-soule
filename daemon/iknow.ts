@@ -6,6 +6,20 @@ import type { ProfileFact, WineNotebook } from "./memory.ts";
 
 export type MacOsGraphAccessStatus = "disabled" | "granted" | "needs_fda" | "unavailable";
 
+export interface MacOsScannedSource {
+  path: string;
+  kind: "graph" | "calendar";
+  tables: string[];
+  rowsSampled: number;
+  extractedCount: number;
+}
+
+export interface MacOsKnowledgeAudit {
+  sources: MacOsScannedSource[];
+  notAccessed: string[];
+  filteredPiiCount: number;
+}
+
 export interface MacOsKnowledgeSnapshot {
   status: MacOsGraphAccessStatus;
   scannedAt: string;
@@ -14,7 +28,17 @@ export interface MacOsKnowledgeSnapshot {
   calendarTodayCount: number | null;
   calendarWeekCount: number | null;
   facts: ProfileFact[];
+  audit: MacOsKnowledgeAudit;
   message: string;
+}
+
+const NOT_ACCESSED_ITEMS = ["短信正文", "照片原图", "通讯录手机号与邮箱", "邮件内容"];
+
+function toDisplayPath(fullPath: string): string {
+  if (fullPath.startsWith(HOME_DIR)) {
+    return "~" + fullPath.slice(HOME_DIR.length);
+  }
+  return fullPath;
 }
 
 const HOME_DIR = os.homedir();
@@ -91,27 +115,36 @@ export function deriveLocalGraphFacts(nb: WineNotebook): ProfileFact[] {
   const nowIso = new Date().toISOString();
   const rhythm = nb.rhythm;
 
-  // 1. Chronotype / Hourly Activity Rhythm
+  // 1. Chronotype / Hourly Activity Rhythm (strictly consistent with observed peak window!)
   const hourly = Array.isArray(rhythm?.hourlyActivity) && rhythm.hourlyActivity.length === 24
     ? rhythm.hourlyActivity
     : new Array(24).fill(0);
   const totalHourTicks = hourly.reduce((a, b) => a + Number(b || 0), 0);
   if (totalHourTicks >= 5) {
-    const nightTicks = sumRange(hourly, [22, 23, 0, 1, 2, 3]);
+    const nightTicks = sumRange(hourly, [22, 23, 0, 1, 2, 3, 4]);
     const morningTicks = sumRange(hourly, [6, 7, 8, 9, 10, 11]);
     const dayTicks = sumRange(hourly, [9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
+    const eveningTicks = sumRange(hourly, [19, 20, 21, 22, 23]);
 
-    let peakHour = 0;
-    for (let i = 1; i < 24; i++) {
-      if ((hourly[i] || 0) > (hourly[peakHour] || 0)) peakHour = i;
+    // Find true peak 2-hour sliding window so peakWindow always reflects real density
+    let peakStart = 0;
+    let peakSum = -1;
+    for (let h = 0; h < 24; h++) {
+      const s2 = (hourly[h] || 0) + (hourly[(h + 1) % 24] || 0);
+      if (s2 > peakSum || (s2 === peakSum && (hourly[h] || 0) > (hourly[peakStart] || 0))) {
+        peakSum = s2;
+        peakStart = h;
+      }
     }
-    const peakWindow = `${String(peakHour).padStart(2, "0")}:00–${String((peakHour + 2) % 24).padStart(2, "0")}:00`;
+    const peakWindow = `${String(peakStart).padStart(2, "0")}:00–${String((peakStart + 2) % 24).padStart(2, "0")}:00`;
     const nightRatio = nightTicks / totalHourTicks;
     const morningRatio = morningTicks / totalHourTicks;
     const dayRatio = dayTicks / totalHourTicks;
+    const eveningRatio = eveningTicks / totalHourTicks;
+    const peakIsNight = peakStart >= 22 || peakStart <= 4;
 
-    if (nightRatio >= 0.36 || nb.stats.lateNightStreak >= 2) {
-      const conf = Math.min(0.95, 0.58 + nightRatio * 0.45 + Math.min(0.15, nb.stats.lateNightStreak * 0.05));
+    if (nightRatio >= 0.40 && peakIsNight) {
+      const conf = Math.min(0.95, 0.58 + nightRatio * 0.45 + Math.min(0.12, nb.stats.lateNightStreak * 0.04));
       const pct = Math.round(nightRatio * 100);
       facts.push({
         id: "local:chronotype",
@@ -126,7 +159,19 @@ export function deriveLocalGraphFacts(nb: WineNotebook): ProfileFact[] {
           : `夜间活跃占比 ${pct}%`,
         updatedAt: nowIso
       });
-    } else if (morningRatio >= 0.38) {
+    } else if (eveningRatio >= 0.42 && peakStart >= 18 && peakStart <= 23) {
+      facts.push({
+        id: "local:chronotype",
+        subject: "达令",
+        predicate: "作息节律",
+        object: `晚间专注型（高峰 ${peakWindow}）`,
+        category: "routine",
+        source: "local_graph",
+        confidence: Number(Math.min(0.92, 0.56 + eveningRatio * 0.45).toFixed(2)),
+        evidence: `晚间活跃占比 ${Math.round(eveningRatio * 100)}%`,
+        updatedAt: nowIso
+      });
+    } else if (morningRatio >= 0.45 && peakStart >= 6 && peakStart <= 10) {
       facts.push({
         id: "local:chronotype",
         subject: "达令",
@@ -134,11 +179,11 @@ export function deriveLocalGraphFacts(nb: WineNotebook): ProfileFact[] {
         object: `晨间高效型（高峰 ${peakWindow}）`,
         category: "routine",
         source: "local_graph",
-        confidence: Number(Math.min(0.92, 0.56 + morningRatio * 0.5).toFixed(2)),
+        confidence: Number(Math.min(0.92, 0.56 + morningRatio * 0.45).toFixed(2)),
         evidence: `上午活跃占比 ${Math.round(morningRatio * 100)}%`,
         updatedAt: nowIso
       });
-    } else if (dayRatio >= 0.52) {
+    } else if (dayRatio >= 0.45) {
       facts.push({
         id: "local:chronotype",
         subject: "达令",
@@ -150,17 +195,44 @@ export function deriveLocalGraphFacts(nb: WineNotebook): ProfileFact[] {
         evidence: `日间活跃占比 ${Math.round(dayRatio * 100)}%`,
         updatedAt: nowIso
       });
+    } else {
+      facts.push({
+        id: "local:chronotype",
+        subject: "达令",
+        predicate: "作息节律",
+        object: `活跃高峰 ${peakWindow}`,
+        category: "routine",
+        source: "local_graph",
+        confidence: 0.72,
+        evidence: `累计采样 ${totalHourTicks} 个时段`,
+        updatedAt: nowIso
+      });
+    }
+
+    // If peak is daytime/evening but user ALSO has a recent late-night streak, report it honestly as a separate node!
+    if (!(nightRatio >= 0.40 && peakIsNight) && nb.stats.lateNightStreak >= 2) {
+      facts.push({
+        id: "local:late_night_streak",
+        subject: "达令",
+        predicate: "近期熬夜",
+        object: `连续熬夜 ${nb.stats.lateNightStreak} 晚`,
+        category: "routine",
+        source: "local_graph",
+        confidence: 0.85,
+        evidence: nb.stats.lastLateNightDate ? `最近一次在 ${nb.stats.lastLateNightDate}` : "凌晨活跃记录",
+        updatedAt: nowIso
+      });
     }
   } else if (nb.stats.lateNightStreak >= 2) {
     facts.push({
-      id: "local:chronotype",
+      id: "local:late_night_streak",
       subject: "达令",
-      predicate: "作息节律",
-      object: "最近有熬夜习惯",
+      predicate: "近期熬夜",
+      object: `连续熬夜 ${nb.stats.lateNightStreak} 晚`,
       category: "routine",
       source: "local_graph",
-      confidence: 0.72,
-      evidence: `连续熬夜 ${nb.stats.lateNightStreak} 晚`,
+      confidence: 0.76,
+      evidence: nb.stats.lastLateNightDate ? `最近一次在 ${nb.stats.lastLateNightDate}` : "凌晨活跃记录",
       updatedAt: nowIso
     });
   }
@@ -381,7 +453,7 @@ function loadOntologyLookup(): Map<string, string> {
   return map;
 }
 
-function scanCalendarDensity(): { today: number | null; week: number | null } {
+function scanCalendarDensity(): { today: number | null; week: number | null; source: MacOsScannedSource | null } {
   // Apple CoreData reference epoch is 2001-01-01T00:00:00Z
   const APPLE_EPOCH_OFFSET_SEC = 978307200;
   const now = new Date();
@@ -400,7 +472,19 @@ function scanCalendarDensity(): { today: number | null; week: number | null } {
         if (cols.includes("start_date")) {
           const tRow = db.query("SELECT COUNT(*) AS c FROM CalendarItem WHERE start_date >= ? AND start_date < ?").get(startToday, endToday) as { c?: number } | null;
           const wRow = db.query("SELECT COUNT(*) AS c FROM CalendarItem WHERE start_date >= ? AND start_date < ?").get(startToday, endWeek) as { c?: number } | null;
-          return { today: Number(tRow?.c ?? 0), week: Number(wRow?.c ?? 0) };
+          const today = Number(tRow?.c ?? 0);
+          const week = Number(wRow?.c ?? 0);
+          return {
+            today,
+            week,
+            source: {
+              path: toDisplayPath(dbPath),
+              kind: "calendar",
+              tables: ["CalendarItem (仅计数)"],
+              rowsSampled: week,
+              extractedCount: (today > 0 || week > 0) ? 1 : 0
+            }
+          };
         }
       }
       if (tables.includes("ZCALENDARITEM")) {
@@ -408,7 +492,19 @@ function scanCalendarDensity(): { today: number | null; week: number | null } {
         if (cols.includes("ZSTARTDATE")) {
           const tRow = db.query("SELECT COUNT(*) AS c FROM ZCALENDARITEM WHERE ZSTARTDATE >= ? AND ZSTARTDATE < ?").get(startToday, endToday) as { c?: number } | null;
           const wRow = db.query("SELECT COUNT(*) AS c FROM ZCALENDARITEM WHERE ZSTARTDATE >= ? AND ZSTARTDATE < ?").get(startToday, endWeek) as { c?: number } | null;
-          return { today: Number(tRow?.c ?? 0), week: Number(wRow?.c ?? 0) };
+          const today = Number(tRow?.c ?? 0);
+          const week = Number(wRow?.c ?? 0);
+          return {
+            today,
+            week,
+            source: {
+              path: toDisplayPath(dbPath),
+              kind: "calendar",
+              tables: ["ZCALENDARITEM (仅计数)"],
+              rowsSampled: week,
+              extractedCount: (today > 0 || week > 0) ? 1 : 0
+            }
+          };
         }
       }
     } catch {
@@ -417,7 +513,7 @@ function scanCalendarDensity(): { today: number | null; week: number | null } {
       try { db?.close(); } catch {}
     }
   }
-  return { today: null, week: null };
+  return { today: null, week: null, source: null };
 }
 
 export function probeMacOsKnowledgeAccess(): MacOsGraphAccessStatus {
@@ -466,6 +562,11 @@ export function scanMacOsKnowledgeGraph(): MacOsKnowledgeSnapshot {
       calendarTodayCount: null,
       calendarWeekCount: null,
       facts: [],
+      audit: {
+        sources: [],
+        notAccessed: [...NOT_ACCESSED_ITEMS],
+        filteredPiiCount: 0
+      },
       message: status === "needs_fda"
         ? "需要完全磁盘访问权限"
         : "当前系统暂无可读取的知识图谱"
@@ -481,6 +582,8 @@ export function scanMacOsKnowledgeGraph(): MacOsKnowledgeSnapshot {
 
   let tripleCount = 0;
   let readableDbCount = 0;
+  let filteredPiiCount = 0;
+  const sources: MacOsScannedSource[] = [];
   const hitCounts = new Map<string, number>();
 
   for (const file of dbFiles.slice(0, 12)) {
@@ -492,6 +595,10 @@ export function scanMacOsKnowledgeGraph(): MacOsKnowledgeSnapshot {
         .filter((n) => /^[A-Za-z0-9_]+$/.test(n) && !n.startsWith("sqlite_"));
       if (tables.length === 0) continue;
       readableDbCount += 1;
+
+      const sampledTables: string[] = [];
+      let rowsSampled = 0;
+      let fileHits = 0;
 
       for (const table of tables.slice(0, 20)) {
         // Count rows in primary graph/triple/quad/entity tables
@@ -517,16 +624,24 @@ export function scanMacOsKnowledgeGraph(): MacOsKnowledgeSnapshot {
         const colList = safeSemanticCols.slice(0, 4).map((c) => `"${c}"`).join(", ");
         try {
           const rows = db.query(`SELECT ${colList} FROM "${table}" LIMIT 600`).all() as Array<Record<string, unknown>>;
+          if (rows.length > 0) {
+            sampledTables.push(table);
+            rowsSampled += rows.length;
+          }
           for (const row of rows) {
             for (const col of safeSemanticCols.slice(0, 4)) {
               const rawVal = row[col];
               if (rawVal == null) continue;
               const strVal = String(rawVal);
               const decoded = ontology.get(strVal) || strVal;
-              if (!isSafeProfileText(decoded)) continue;
+              if (!isSafeProfileText(decoded)) {
+                if (strVal.trim().length > 1) filteredPiiCount += 1;
+                continue;
+              }
               for (const rule of ROUTINE_TOPIC_MAP) {
                 if (rule.match.test(decoded)) {
                   hitCounts.set(rule.id, (hitCounts.get(rule.id) || 0) + 1);
+                  fileHits += 1;
                 }
               }
             }
@@ -535,6 +650,14 @@ export function scanMacOsKnowledgeGraph(): MacOsKnowledgeSnapshot {
           // skip unreadable table
         }
       }
+
+      sources.push({
+        path: toDisplayPath(file),
+        kind: "graph",
+        tables: sampledTables.slice(0, 5),
+        rowsSampled,
+        extractedCount: fileHits
+      });
     } catch {
       // skip locked/unreadable db
     } finally {
@@ -566,6 +689,9 @@ export function scanMacOsKnowledgeGraph(): MacOsKnowledgeSnapshot {
 
   // Calendar density (strictly count-only, zero private titles/attendees)
   const cal = scanCalendarDensity();
+  if (cal.source) {
+    sources.push(cal.source);
+  }
   if (typeof cal.today === "number" && typeof cal.week === "number" && (cal.today > 0 || cal.week > 0)) {
     const busyLabel = cal.today >= 4
       ? `今日日程偏满（${cal.today} 项）`
@@ -593,8 +719,13 @@ export function scanMacOsKnowledgeGraph(): MacOsKnowledgeSnapshot {
     calendarTodayCount: cal.today,
     calendarWeekCount: cal.week,
     facts,
+    audit: {
+      sources,
+      notAccessed: [...NOT_ACCESSED_ITEMS],
+      filteredPiiCount
+    },
     message: readableDbCount > 0
-      ? `已读取 ${readableDbCount} 个本地图谱 · 提炼 ${facts.length} 条画像`
-      : "已授权，暂未发现活跃图谱记录"
+      ? `已读取 ${readableDbCount} 个本地库 · 提炼 ${facts.length} 条画像`
+      : "已授权，暂未发现可读取条目"
   };
 }

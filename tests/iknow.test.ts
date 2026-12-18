@@ -92,17 +92,50 @@ describe("Local Behavioral Knowledge Graph & iKnow Privacy Guard", () => {
           updatedAt: new Date().toISOString()
         }
       ],
+      audit: {
+        sources: [
+          {
+            path: "~/Library/Group Containers/group.com.apple.calendar/Calendar.sqlitedb",
+            kind: "calendar",
+            tables: ["CalendarItem (仅计数)"],
+            rowsSampled: 9,
+            extractedCount: 1
+          }
+        ],
+        notAccessed: ["短信正文", "照片原图", "通讯录手机号与邮箱", "邮件内容"],
+        filteredPiiCount: 0
+      },
       message: "已读取 2 个本地图谱 · 提炼 1 条画像"
     });
 
     const whenOff = memory.getUnifiedProfileGraph(false);
     expect(whenOff.facts.some((f) => f.source === "macos_iknow")).toBe(false);
+    expect(whenOff.macosPromptLines.length).toBe(0);
     expect(whenOff.macos).toBeNull();
 
     const whenOn = memory.getUnifiedProfileGraph(true);
     expect(whenOn.facts.some((f) => f.id === "macos:calendar_rhythm")).toBe(true);
+    expect(whenOn.macosPromptLines).toEqual(["- 日程节奏：今日有 3 项日程（本周共 9 项日程）"]);
+    expect(whenOn.macos?.audit.sources.length).toBe(1);
     expect(whenOn.macos?.dbCount).toBe(2);
 
     memory.setMacOsKnowledgeSnapshot(null);
+  });
+
+  test("never labels a daytime 11:00–13:00 peak as 偏深夜活跃 even when lateNightStreak >= 2", () => {
+    const nb = memory.getNotebook();
+    nb.stats.lateNightStreak = 3;
+    nb.stats.lastLateNightDate = "2026-12-18";
+    nb.rhythm.hourlyActivity = new Array(24).fill(0);
+    nb.rhythm.hourlyActivity[11] = 4;
+    nb.rhythm.hourlyActivity[12] = 5;
+
+    const facts = iknow.deriveLocalGraphFacts(nb);
+    const chrono = facts.find((f) => f.id === "local:chronotype");
+    const lateNight = facts.find((f) => f.id === "local:late_night_streak");
+    expect(chrono?.object).toContain("白天");
+    expect(chrono?.object).toContain("11:00–13:00");
+    expect(chrono?.object).not.toContain("深夜");
+    expect(lateNight?.object).toBe("连续熬夜 3 晚");
   });
 });

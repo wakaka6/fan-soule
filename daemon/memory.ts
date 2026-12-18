@@ -442,8 +442,14 @@ export function restoreDismissedProfileFacts(): number {
   return prev;
 }
 
+export function formatFactForPrompt(f: ProfileFact): string {
+  return `- ${f.predicate}：${f.object}（${f.evidence}）`;
+}
+
 export function getUnifiedProfileGraph(includeMacOs: boolean): {
   facts: ProfileFact[];
+  promptLines: string[];
+  macosPromptLines: string[];
   rhythm: BehavioralRhythm;
   macos: MacOsKnowledgeSnapshot | null;
   dismissedCount: number;
@@ -455,8 +461,11 @@ export function getUnifiedProfileGraph(includeMacOs: boolean): {
     ? (notebook.macosKnowledge.facts || [])
     : [];
   const merged = [...localFacts, ...macFacts].filter((f) => !dismissed.has(f.id));
+  const promptFacts = merged.slice(0, 7);
   return {
     facts: merged,
+    promptLines: promptFacts.map(formatFactForPrompt),
+    macosPromptLines: promptFacts.filter((f) => f.source === "macos_iknow").map(formatFactForPrompt),
     rhythm: notebook.rhythm,
     macos: includeMacOs ? notebook.macosKnowledge : null,
     dismissedCount: notebook.dismissedFactIds.length
@@ -924,7 +933,7 @@ export function buildSessionMemorySnapshot(): string {
   if (graphFacts.length > 0) {
     parts.push(
       "达令行为知识图谱（实时推断）：\n" +
-      graphFacts.slice(0, 7).map((f) => `- ${f.predicate}：${f.object}（${f.evidence}）`).join("\n")
+      graphFacts.slice(0, 7).map(formatFactForPrompt).join("\n")
     );
   }
 

@@ -1141,6 +1141,32 @@ body.has-jump-target #pet-canvas {
   transform: scale(1.06);
 }
 
+#btn-chat-setup,
+.spotlight-setup-btn {
+  border: 1px solid rgba(189, 147, 249, 0.65);
+  background: rgba(189, 147, 249, 0.24);
+  color: #f3e8ff;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 9px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.14s ease, transform 0.1s ease;
+}
+
+.spotlight-setup-btn {
+  margin-top: 8px;
+  padding: 5px 12px;
+  font-size: 12px;
+}
+
+#btn-chat-setup:hover,
+.spotlight-setup-btn:hover {
+  background: rgba(189, 147, 249, 0.45);
+  transform: scale(1.04);
+}
+
 /* ===========================
    Speech Bubble
    =========================== */
@@ -2485,15 +2511,26 @@ body.show-hud #main-pet-wrap.hud-right #hud {
 }
 
 #spotlight-bubble.rich-card {
-  width: 500px;
-  max-width: min(520px, calc(100vw - 48px));
-  max-height: 290px;
+  width: min(504px, calc(100vw - 32px));
+  max-width: min(504px, calc(100vw - 32px));
+  max-height: 340px;
   padding: 12px 16px;
   text-align: left;
   font-size: 13px;
   line-height: 1.58;
   user-select: text;
   -webkit-user-select: text;
+}
+
+#chat-spotlight.has-rich-card #spotlight-hero {
+  width: 148px;
+  height: 148px;
+  min-height: 112px;
+}
+
+#chat-spotlight.has-rich-card #spotlight-sprite {
+  width: 144px;
+  height: 144px;
 }
 
 #spotlight-bubble.rich-card .ac-spotlight-tools {

@@ -46,11 +46,13 @@
   const btnJumpDismiss = $("btn-jump-dismiss");
   const chatBar = $("chat-bar");
   const chatInput = $("chat-input");
+  const btnChatSetup = $("btn-chat-setup");
 
   // Center-screen Full-Body Chat Spotlight elements
   const chatSpotlight = $("chat-spotlight");
   const spotlightBubble = $("spotlight-bubble");
   const spotlightBubbleText = $("spotlight-bubble-text");
+  const btnSpotlightSetup = $("btn-spotlight-setup");
   const spotlightHero = $("spotlight-hero");
   const spotlightSprite = $("spotlight-sprite");
   const spotlightForm = $("spotlight-form");
@@ -2664,14 +2666,12 @@
   });
   btnAcFollowup?.addEventListener("click", (e) => {
     e.stopPropagation();
-    if (state.settings?.chatSpotlight) {
-      openChatSpotlight();
-      if (lastAnswerCardRawText) {
-        showSpotlightReply(lastAnswerCardRawText, false, lastAnswerCardActions);
-      }
-      hideAnswerCard();
-    } else {
-      openChatBar();
+    const rawText = lastAnswerCardRawText;
+    const actions = lastAnswerCardActions;
+    hideAnswerCard();
+    openChatSpotlight();
+    if (rawText) {
+      showSpotlightReply(rawText, false, actions, { forceRich: true });
     }
   });
   btnSpotlightCopy?.addEventListener("click", (e) => {
@@ -2679,13 +2679,14 @@
     void window.FanAnswerCard?.copyPlainText(lastSpotlightRawText, btnSpotlightCopy);
   });
 
-  function showSpotlightReply(text, isError = false, toolActions = []) {
+  function showSpotlightReply(text, isError = false, toolActions = [], opts = {}) {
     if (!chatSpotlightOpen || !spotlightBubble || !spotlightBubbleText) return;
     spotlightBusy = false;
     spotlightBubble.classList.remove("thinking");
     lastSpotlightRawText = String(text || "");
-    const useRich = !isError && Boolean(window.FanAnswerCard?.shouldUseAnswerCard(lastSpotlightRawText, toolActions));
+    const useRich = !isError && (Boolean(opts.forceRich) || Boolean(window.FanAnswerCard?.shouldUseAnswerCard(lastSpotlightRawText, toolActions)));
     spotlightBubble.classList.toggle("rich-card", useRich);
+    chatSpotlight?.classList.toggle("has-rich-card", useRich);
     spotlightCardTools?.classList.toggle("hidden", !useRich);
     if (useRich && window.FanAnswerCard) {
       spotlightBubbleText.innerHTML = window.FanAnswerCard.renderMarkdownLite(lastSpotlightRawText);
@@ -2715,9 +2716,8 @@
     if (!chatSpotlightOpen || !chatSpotlight) return;
     chatSpotlight.classList.add("spotlight-ready");
     reportHitRects(true);
-    if (spotlightInput) {
+    if (spotlightInput && !spotlightInput.disabled) {
       spotlightInput.focus();
-      spotlightInput.select();
     }
   }
 
@@ -2752,14 +2752,20 @@
       spotlightBubble.classList.remove("thinking", "rich-card");
       spotlightCardTools?.classList.add("hidden");
       if (spotlightBubbleTrace) spotlightBubbleTrace.innerHTML = "";
-      spotlightBubbleText.textContent = state.bac >= 60
-        ? "嗝～达令突然把我拉到屏幕正中间，是想说什么悄悄话嘛？"
-        : "达令叫我？说吧，醺儿正看着你呢♪";
+      const needsSetup = state.llmReady === false;
+      btnSpotlightSetup?.classList.toggle("hidden", !needsSetup);
+      if (needsSetup) {
+        spotlightBubbleText.textContent = "达令还没配 AI 密钥呢～平时听歌、轮盘、喝酒都能直接玩；想自由聊天点下面按钮即可（不配也不影响）♪";
+      } else {
+        spotlightBubbleText.textContent = state.bac >= 60
+          ? "嗝～达令突然把我拉到屏幕正中间，是想说什么悄悄话嘛？"
+          : "达令叫我？说吧，醺儿正看着你呢♪";
+      }
     }
     spotlightInput.disabled = false;
     if (btnSpotlightSend) btnSpotlightSend.disabled = false;
 
-    chatSpotlight.classList.remove("spotlight-ready");
+    chatSpotlight.classList.remove("spotlight-ready", "has-rich-card");
     stage.classList.add("hidden");
     chatSpotlight.classList.remove("hidden");
     postBridge({ type: "setChatSpotlight", active: true });
@@ -2775,7 +2781,7 @@
     chatOpen = false;
     spotlightBusy = false;
     if (spotlightInput) spotlightInput.blur();
-    chatSpotlight.classList.remove("spotlight-ready");
+    chatSpotlight.classList.remove("spotlight-ready", "has-rich-card");
     chatSpotlight.classList.add("hidden");
     if (!state.wiggleActive && !barOpen) stage.classList.remove("hidden");
     postBridge({ type: "setChatSpotlight", active: false });
@@ -2792,6 +2798,11 @@
     hideMenu();
     hideHudNow();
     chatOpen = true;
+    const needsSetup = state.llmReady === false;
+    btnChatSetup?.classList.toggle("hidden", !needsSetup);
+    chatInput.placeholder = needsSetup
+      ? "未配置 AI · 点右侧「配置 AI」开启自由聊天"
+      : "跟醺儿说一句…（定倒计时/切歌/记事/闲聊）";
     chatBar.classList.remove("hidden");
     summonPeekPopout(30000);
     syncOverlayPlacement();
@@ -2821,6 +2832,20 @@
 
   window.__fanOpenChat = () => openChatBar();
   window.__fanCloseChat = () => closeChatBar(false);
+  window.__fanAppDeactivated = () => {
+    if (chatSpotlightOpen) {
+      const hasDraft = Boolean(spotlightInput && spotlightInput.value.trim().length > 0);
+      const hasRich = Boolean(spotlightBubble && spotlightBubble.classList.contains("rich-card"));
+      if (spotlightBusy || hasDraft || hasRich) return;
+      closeChatSpotlight(false);
+      return;
+    }
+    if (chatOpen) {
+      const hasDraft = Boolean(chatInput && chatInput.value.trim().length > 0);
+      if (hasDraft) return;
+      closeChatBar(false);
+    }
+  };
 
   if (spotlightHero) {
     spotlightHero.addEventListener("click", () => {
@@ -2832,6 +2857,16 @@
   if (btnSpotlightClose) {
     btnSpotlightClose.addEventListener("click", () => closeChatSpotlight(true));
   }
+  btnSpotlightSetup?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    closeChatSpotlight(false);
+    postBridge({ type: "openSettings" });
+  });
+  btnChatSetup?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    closeChatBar(false);
+    postBridge({ type: "openSettings" });
+  });
 
   if (spotlightForm && spotlightInput) {
     spotlightInput.addEventListener("input", () => {
@@ -2855,6 +2890,7 @@
       if (btnSpotlightSend) btnSpotlightSend.disabled = true;
       if (spotlightBubble && spotlightBubbleText) {
         spotlightBubble.classList.remove("rich-card");
+        chatSpotlight?.classList.remove("has-rich-card");
         spotlightCardTools?.classList.add("hidden");
         if (spotlightBubbleTrace) spotlightBubbleTrace.innerHTML = "";
         spotlightBubble.classList.add("thinking");
@@ -3451,6 +3487,7 @@
   }
 
   document.addEventListener("keydown", (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === "Escape" && chatSpotlightOpen) {
       closeChatSpotlight(true);
       return;
@@ -3541,6 +3578,7 @@
     if (chatSpotlightOpen && spotlightBusy && spotlightBubble && spotlightBubbleText && isRunning) {
       spotlightBubble.classList.remove("thinking");
       spotlightBubble.classList.add("rich-card");
+      chatSpotlight?.classList.add("has-rich-card");
       spotlightCardTools?.classList.add("hidden");
       const esc = (s) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
       const recent = Array.isArray(cu.steps) ? cu.steps : [];

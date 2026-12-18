@@ -326,54 +326,23 @@ final class BackgroundExecutor {
         ]
     }
 
-    /// True background scroll with OS-level verification (AXVerticalScrollBar -> PageDown/Up -> pixel wheel pulses).
+    /// Clean background scroll via postToPid (PageDown/PageUp for vertical paging, pixel wheel for horizontal/fine scroll).
     func executeScroll(app: NSRunningApplication, axApp: AXUIElement, cached: CachedElement?, dx: Int, dy: Int, params: [String: Any], t0: UInt64) -> [String: Any] {
         let pid = app.processIdentifier
-        let windows = cuAllWindows(of: axApp)
-        let scrollBar = cuFindVerticalScrollBar(appEl: axApp, windows: windows)
-        let beforeVal = scrollBar.flatMap { cuReadScrollProgress($0) }
-        let wantDelta = dy != 0 ? dy : 6
+        let wantY = dy != 0 ? dy : (dx == 0 ? 8 : 0)
+        var via = "pid-scroll-pixel"
 
-        var via = "none"
-        var afterVal = beforeVal
-
-        // Strategy 1: Native AXVerticalScrollBar value update (works 100% in background on Chrome/Safari/Notes/Finder!).
-        if dx == 0, let bar = scrollBar, let before = beforeVal, cuIsSettable(bar, kAXValueAttribute) {
-            // Scale dy (lines, e.g. 6..12) into sensible fraction of page height (0.06..0.35), clamped to [0, 1].
-            let stepFrac = max(-0.45, min(0.45, Double(wantDelta) * 0.022))
-            let target = max(0.0, min(1.0, before + stepFrac))
-            if abs(target - before) > 0.001,
-               AXUIElementSetAttributeValue(bar, kAXValueAttribute as CFString, NSNumber(value: target)) == .success {
-                usleep(45_000)
-                if let after = cuReadScrollProgress(bar), abs(after - before) > 0.001 {
-                    afterVal = after
-                    via = "ax-scrollbar"
-                }
-            }
-        }
-
-        // Strategy 2: Background PageDown / PageUp via postToPid (reliably scrolls Chrome/Electron feeds!).
-        if via == "none" && dx == 0 {
-            let keyCode: CGKeyCode = wantDelta > 0 ? 121 : 116 // PageDown / PageUp
-            let presses = max(1, min(3, Int((Double(abs(wantDelta)) / 6.0).rounded())))
+        if dx == 0 && abs(wantY) >= 4 {
+            let keyCode: CGKeyCode = wantY > 0 ? 121 : 116 // PageDown / PageUp
+            let presses = max(1, min(3, Int((Double(abs(wantY)) / 6.0).rounded())))
             for _ in 0..<presses {
                 if isAborted() { break }
                 _ = postBackgroundKey(pid: pid, keyCode: keyCode, flags: [])
                 usleep(35_000)
             }
-            if let bar = scrollBar, let before = beforeVal {
-                usleep(45_000)
-                if let after = cuReadScrollProgress(bar), abs(after - before) > 0.001 {
-                    afterVal = after
-                    via = "pid-pagedown"
-                }
-            } else {
-                via = "pid-pagedown"
-            }
-        }
-
-        // Strategy 3: Continuous pixel-unit scroll wheel pulses via postToPid with windowID fields.
-        if via == "none" {
+            via = "pid-pagedown"
+        } else {
+            let windows = cuAllWindows(of: axApp)
             let pt: CGPoint = {
                 if let c = cached { return CGPoint(x: c.frame.midX, y: c.frame.midY) }
                 if let x = params["x"] as? Double, let y = params["y"] as? Double { return CGPoint(x: x, y: y) }
@@ -381,12 +350,9 @@ final class BackgroundExecutor {
                 return CGPoint(x: 400, y: 400)
             }()
             let wid = cuWindowID(pid: pid, at: pt)
-            let pulses = 5
-            let pxY = Int32(-wantDelta * 14)
-            let pxX = Int32(-dx * 14)
-            for _ in 0..<pulses {
+            for _ in 0..<4 {
                 if isAborted() { break }
-                if let ev = CGEvent(scrollWheelEvent2Source: eventSource, units: .pixel, wheelCount: 2, wheel1: pxY, wheel2: pxX, wheel3: 0) {
+                if let ev = CGEvent(scrollWheelEvent2Source: eventSource, units: .pixel, wheelCount: 2, wheel1: Int32(-wantY * 14), wheel2: Int32(-dx * 14), wheel3: 0) {
                     ev.location = pt
                     ev.setIntegerValueField(.eventSourceUserData, value: cuEventTag)
                     ev.setIntegerValueField(cuScrollIsContinuousField, value: 1)
@@ -398,26 +364,10 @@ final class BackgroundExecutor {
                 }
                 usleep(12_000)
             }
-            if let bar = scrollBar {
-                usleep(45_000)
-                afterVal = cuReadScrollProgress(bar)
-            }
-            via = "pid-scroll-pixel"
         }
 
         let elapsedMs = Double(DispatchTime.now().uptimeNanoseconds &- t0) / 1_000_000.0
-        var out: [String: Any] = [
-            "ok": true,
-            "via": via,
-            "app": app.localizedName ?? "",
-            "elapsedMs": round(elapsedMs * 100) / 100
-        ]
-        if let b = beforeVal { out["scrollBefore"] = Int((b * 100).rounded()) }
-        if let a = afterVal { out["scrollAfter"] = Int((a * 100).rounded()) }
-        if let b = beforeVal, let a = afterVal {
-            out["moved"] = abs(a - b) > 0.001
-        }
-        return out
+        return ["ok": true, "via": via, "app": app.localizedName ?? "", "elapsedMs": round(elapsedMs * 100) / 100]
     }
 
     func executeOpen(target: String, activate: Bool, resolveRunning: (String) -> NSRunningApplication?, t0: UInt64) -> [String: Any] {

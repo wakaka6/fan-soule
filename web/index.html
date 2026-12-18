@@ -81,7 +81,8 @@
         </div>
 
         <form id="chat-bar" class="hidden hit-target" autocomplete="off">
-          <input id="chat-input" type="text" maxlength="220" placeholder="跟醺儿说一句…（定倒计时/切歌/记事/闲聊）" />
+          <input id="chat-input" type="text" maxlength="2000" placeholder="跟醺儿说一句…（定倒计时/切歌/记事/闲聊）" />
+          <button id="btn-chat-setup" class="hidden" type="button" title="去配置 AI 密钥开启自由聊天">配置 AI</button>
           <button id="btn-chat-send" type="submit" title="发送 (Enter)">↵</button>
         </form>
 
@@ -150,6 +151,7 @@
         <button id="btn-spotlight-copy" class="ac-btn" type="button" title="复制全文">复制</button>
       </div>
       <div id="spotlight-bubble-text">达令叫我？说吧，醺儿正看着你呢♪</div>
+      <button id="btn-spotlight-setup" class="spotlight-setup-btn hidden" type="button">去配置 AI ↗</button>
       <div id="spotlight-bubble-trace"></div>
     </div>
     <div id="spotlight-hero" class="hit-target" title="点击互动 · Esc 收起">
@@ -157,7 +159,7 @@
       <img id="spotlight-sprite" src="/assets/gifs/fan_31.gif" alt="梵醺儿" draggable="false" />
     </div>
     <form id="spotlight-form" class="hit-target" autocomplete="off">
-      <input id="spotlight-input" type="text" maxlength="220" placeholder="和醺儿说一句…（定倒计时 / 切歌 / 记事 / 闲聊）" />
+      <input id="spotlight-input" type="text" maxlength="2000" placeholder="和醺儿说一句…（定倒计时 / 切歌 / 记事 / 闲聊）" />
       <button id="btn-spotlight-send" type="submit" title="发送 (Enter)">↵</button>
       <button id="btn-spotlight-close" type="button" title="收起 (Esc)">×</button>
     </form>

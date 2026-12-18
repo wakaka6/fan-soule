@@ -1079,6 +1079,194 @@
     .link-btn:hover {
       text-decoration: underline;
     }
+    .audit-panel {
+      margin-top: 8px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: var(--subtle-bg);
+      border: 1px solid var(--chip-border);
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      font-size: 11.5px;
+      user-select: text;
+    }
+    .audit-sec-title {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      margin-bottom: 4px;
+    }
+    .audit-code {
+      padding: 7px 9px;
+      border-radius: 6px;
+      background: var(--input-bg);
+      border: 1px solid var(--hairline);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      line-height: 1.5;
+      color: var(--text-primary);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .audit-code.empty {
+      color: var(--ok-fg);
+      font-family: inherit;
+    }
+    .audit-file-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .audit-file-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+    .audit-file-path {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: var(--text-primary);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .audit-safe-note {
+      font-size: 11px;
+      color: var(--text-secondary);
+      line-height: 1.45;
+    }
+
+    /* Interactive Apple-native Knowledge Graph Canvas */
+    .kg-wrap {
+      position: relative;
+      border-radius: 9px;
+      background-color: var(--subtle-bg);
+      background-image: radial-gradient(var(--hairline) 1px, transparent 1px);
+      background-size: 16px 16px;
+      border: 1px solid var(--chip-border);
+      overflow: hidden;
+    }
+    .kg-topbar {
+      position: absolute;
+      top: 8px;
+      left: 10px;
+      right: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      pointer-events: none;
+      z-index: 2;
+      font-size: 10.5px;
+      color: var(--text-secondary);
+    }
+    .kg-legend {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+    .kg-legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .kg-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+    .kg-svg {
+      display: block;
+      width: 100%;
+      height: 276px;
+    }
+    .kg-edge {
+      fill: none;
+      stroke: var(--text-tertiary);
+      stroke-width: 1.15;
+      transition: opacity 0.16s ease, stroke-width 0.16s ease, stroke 0.16s ease;
+    }
+    .kg-edge.edge-macos {
+      stroke: var(--accent);
+    }
+    .kg-edge.dimmed {
+      opacity: 0.14 !important;
+    }
+    .kg-edge.highlighted {
+      opacity: 0.92 !important;
+      stroke-width: 1.9;
+    }
+    .kg-node {
+      cursor: pointer;
+      transition: opacity 0.16s ease;
+    }
+    .kg-node.dimmed {
+      opacity: 0.24;
+    }
+    .kg-node circle {
+      transition: r 0.14s ease, stroke-width 0.14s ease;
+    }
+    .kg-node-label {
+      font-size: 10.5px;
+      font-weight: 500;
+      fill: var(--text-primary);
+      pointer-events: none;
+    }
+    .kg-hub-label {
+      font-size: 10px;
+      font-weight: 600;
+      fill: var(--text-secondary);
+      pointer-events: none;
+    }
+    .kg-center-label {
+      font-size: 12px;
+      font-weight: 600;
+      fill: #ffffff;
+      pointer-events: none;
+    }
+    .kg-inspector {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 11px;
+      border-top: 1px solid var(--hairline);
+      background: var(--card-bg);
+      min-height: 40px;
+      font-size: 11.5px;
+    }
+    .kg-insp-main {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      min-width: 0;
+      flex: 1;
+    }
+    .kg-insp-title {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--text-primary);
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .kg-insp-sub {
+      font-size: 11px;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .kg-insp-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
 
     /* About & Auto Update */
     .about-hero {
@@ -1461,20 +1649,40 @@
               <label class="switch"><input id="chatSpotlight" type="checkbox" /><span class="slider-toggle"></span></label>
             </div>
             <div class="row">
-              <div class="row-label"><strong>智能对话</strong></div>
-              <label class="switch"><input id="llmEnabled" type="checkbox" /><span class="slider-toggle"></span></label>
+              <div class="row-label">
+                <strong>智能对话</strong>
+                <small id="llm-mode-sub">可选功能 · 不配置 AI 也能正常使用桌宠、音乐律动、轮盘与本地台词</small>
+              </div>
+              <div class="row-control" style="gap:8px;">
+                <span id="llm-status-pill" class="ax-badge">检测中</span>
+                <label class="switch"><input id="llmEnabled" type="checkbox" /><span class="slider-toggle"></span></label>
+              </div>
+            </div>
+            <div id="llm-setup-guide" class="row stacked" style="display:none;background:rgba(189,147,249,0.08);border-radius:10px;margin:4px 12px 6px;padding:10px 12px;border:1px solid rgba(189,147,249,0.24);">
+              <div style="font-size:12px;font-weight:600;color:#e7d5ff;margin-bottom:4px;">两步开启 AI 自由对话（完全可选）</div>
+              <div id="llm-guide-step-hint" style="font-size:11.5px;line-height:1.5;color:rgba(248,248,242,0.78);margin-bottom:8px;">
+                1. 选一个常用的 AI 服务 → 2. 填入密钥后点下方「试说一句」即可生效（Ollama 本机免密钥）
+              </div>
+              <div class="btn-row" style="flex-wrap:wrap;gap:6px;">
+                <button class="btn secondary llm-preset-btn" type="button" data-name="OpenAI" data-url="https://api.openai.com/v1" data-model="gpt-4o-mini" data-needkey="1">OpenAI</button>
+                <button class="btn secondary llm-preset-btn" type="button" data-name="DeepSeek" data-url="https://api.deepseek.com/v1" data-model="deepseek-chat" data-needkey="1">DeepSeek</button>
+                <button class="btn secondary llm-preset-btn" type="button" data-name="OpenRouter" data-url="https://openrouter.ai/api/v1" data-model="openai/gpt-4o-mini" data-needkey="1">OpenRouter</button>
+                <button class="btn secondary llm-preset-btn" type="button" data-name="Ollama 本机" data-url="http://127.0.0.1:11434/v1" data-model="qwen2.5:7b" data-needkey="0">Ollama 本机免密钥</button>
+              </div>
             </div>
             <div class="row">
-              <div class="row-label"><strong>模型</strong></div>
+              <div class="row-label">
+                <strong>模型</strong>
+                <small>留空自动挑选，或直接填写任意模型名称</small>
+              </div>
               <div class="row-control">
-                <select id="llmModel">
-                  <option value="auto/claude-haiku-5-5">auto/claude-haiku-5-5</option>
-                </select>
+                <input id="llmModel" class="text-input" list="llm-model-list" placeholder="自动选择，或手填如 gpt-4o-mini" style="min-width: 210px;" />
+                <datalist id="llm-model-list"></datalist>
               </div>
             </div>
             <div class="row stacked">
-              <details class="advanced-box">
-                <summary>自定义接口</summary>
+              <details id="llm-api-details" class="advanced-box">
+                <summary>接口地址与 API 密钥（可选 · 支持任意 OpenAI 兼容服务）</summary>
                 <div class="adv-grid">
                   <div class="adv-field">
                     <label for="llmBaseUrl">接口地址</label>
@@ -1482,9 +1690,9 @@
                   </div>
                   <div class="adv-field">
                     <label for="llmApiKey">API 密钥</label>
-                    <input id="llmApiKey" class="text-input" type="password" placeholder="sk-..." />
+                    <input id="llmApiKey" class="text-input" type="password" placeholder="粘贴你的 sk-... 密钥（本机 Ollama 可留空）" />
                   </div>
-                  <div class="adv-hint">留空使用默认接口，末尾 /v1 可省略</div>
+                  <div class="adv-hint">不填则使用本地台词，全部基础功能照常可用</div>
                 </div>
               </details>
             </div>
@@ -1534,6 +1742,7 @@
             </div>
             <div class="row stacked">
               <div class="btn-row">
+                <button id="btn-cu-screen-perm" class="btn primary" type="button">授权屏幕录制</button>
                 <button id="btn-cu-bench" class="btn" type="button">状态与延迟测速</button>
                 <span id="cu-status-badge" class="ax-badge" style="display:none;"></span>
               </div>
@@ -1561,10 +1770,49 @@
                 <button id="btn-iknow-reveal" class="btn" type="button" style="display:none;" title="在访达中显示应用">显示应用</button>
               </div>
             </div>
+            <div id="iknow-audit-row" class="row stacked" style="display:none;">
+              <details id="iknow-audit-details" class="advanced-box">
+                <summary id="iknow-audit-summary">同步明细（查看读取文件与传给对话的文本）</summary>
+                <div class="audit-panel">
+                  <div>
+                    <div class="audit-sec-title">实际传给对话的系统画像文本</div>
+                    <div id="iknow-prompt-preview" class="audit-code empty">未提取到系统条目，不会向对话发送任何系统图谱数据。</div>
+                  </div>
+                  <div>
+                    <div class="audit-sec-title">只读扫描的本机文件</div>
+                    <div id="iknow-sources-list" class="audit-file-list"></div>
+                  </div>
+                  <div id="iknow-safe-note" class="audit-safe-note"></div>
+                  <div class="btn-row">
+                    <button id="btn-iknow-clear" class="btn destructive" type="button">清空已同步数据</button>
+                  </div>
+                </div>
+              </details>
+            </div>
             <div class="row stacked">
               <div class="rhythm-header">
-                <span>活跃节律</span>
+                <span>知识图谱</span>
                 <button id="btn-restore-facts" class="link-btn" type="button" style="display:none;">恢复已忽略</button>
+              </div>
+              <div class="kg-wrap">
+                <div class="kg-topbar">
+                  <div class="kg-legend">
+                    <span class="kg-legend-item"><span class="kg-dot" style="background:#5e5ce6;"></span>作息</span>
+                    <span class="kg-legend-item"><span class="kg-dot" style="background:#32ade6;"></span>工作</span>
+                    <span class="kg-legend-item"><span class="kg-dot" style="background:#ff9f0a;"></span>品味</span>
+                    <span class="kg-legend-item"><span class="kg-dot" style="background:#ff375f;"></span>酒馆</span>
+                    <span class="kg-legend-item"><span class="kg-dot" style="background:#0a84ff;"></span>macOS</span>
+                  </div>
+                  <span id="kg-node-count">0 个节点</span>
+                </div>
+                <svg id="kg-svg" class="kg-svg" viewBox="0 0 520 276" role="img" aria-label="个人画像知识图谱"></svg>
+                <div id="kg-inspector" class="kg-inspector">
+                  <div class="kg-insp-main">
+                    <div id="kg-insp-title" class="kg-insp-title">点击图谱中的节点查看详情</div>
+                    <div id="kg-insp-sub" class="kg-insp-sub">悬停可高亮关联路径，支持逐条忽略</div>
+                  </div>
+                  <div id="kg-insp-actions" class="kg-insp-actions"></div>
+                </div>
               </div>
               <div>
                 <div id="rhythm-sparkline" class="rhythm-bars" aria-hidden="true"></div>
@@ -1573,6 +1821,12 @@
                 </div>
               </div>
               <div id="graph-facts-list" class="graph-facts"></div>
+              <details class="advanced-box">
+                <summary>查看传给对话的全部画像文本</summary>
+                <div class="audit-panel">
+                  <div id="all-prompt-preview" class="audit-code empty">暂无画像文本</div>
+                </div>
+              </details>
             </div>
           </div>
 
@@ -1879,10 +2133,7 @@
         $("macosKnowledgeGraphEnabled").checked = Boolean(current.macosKnowledgeGraphEnabled);
       }
       $("llmEnabled").checked = current.llmEnabled !== false;
-      if (current.llmModel) {
-        ensureModelOption(current.llmModel);
-        $("llmModel").value = current.llmModel;
-      }
+      $("llmModel").value = current.llmModel || "";
       $("llmBaseUrl").value = current.llmBaseUrl || "";
       $("llmApiKey").value = current.llmApiKey || "";
       if ($("computerUseEnabled")) {
@@ -1941,7 +2192,14 @@
     $("magpieEnabled").addEventListener("change", (e) => patchSettings({ magpieEnabled: e.target.checked }));
     $("chatSpotlight").addEventListener("change", (e) => patchSettings({ chatSpotlight: e.target.checked }));
     $("macosKnowledgeGraphEnabled")?.addEventListener("change", (e) => {
-      patchSettings({ macosKnowledgeGraphEnabled: e.target.checked }).then(() => loadNotebook());
+      const checked = e.target.checked;
+      patchSettings({ macosKnowledgeGraphEnabled: checked }).then(() => {
+        return loadNotebook().then(() => {
+          if (checked && $("iknow-audit-details")) {
+            $("iknow-audit-details").open = true;
+          }
+        });
+      });
     });
     $("btn-iknow-sync")?.addEventListener("click", async () => {
       const btn = $("btn-iknow-sync");
@@ -1951,10 +2209,18 @@
         const data = await res.json();
         if (data?.notebook) renderNotebook(data.notebook);
         if (data?.graph) renderProfileGraph(data.graph);
+        if ($("iknow-audit-details")) $("iknow-audit-details").open = true;
         flashSaved();
       } finally {
         if (btn) { btn.disabled = false; btn.textContent = "同步"; }
       }
+    });
+    $("btn-iknow-clear")?.addEventListener("click", async () => {
+      const res = await fetch("/memory/iknow/clear", { method: "POST" });
+      const data = await res.json();
+      if (data?.notebook) renderNotebook(data.notebook);
+      if (data?.graph) renderProfileGraph(data.graph);
+      flashSaved();
     });
     $("btn-iknow-fda")?.addEventListener("click", () => postBridge({ type: "openFdaPrivacy" }));
     $("btn-iknow-reveal")?.addEventListener("click", () => postBridge({ type: "revealApp" }));
@@ -1964,14 +2230,41 @@
       if (data?.graph) renderProfileGraph(data.graph);
       flashSaved();
     });
-    $("llmEnabled").addEventListener("change", (e) => patchSettings({ llmEnabled: e.target.checked }));
-    $("llmModel").addEventListener("change", (e) => patchSettings({ llmModel: e.target.value }));
+    $("llmEnabled").addEventListener("change", (e) => patchSettings({ llmEnabled: e.target.checked }).then(() => loadLlmModels()));
+    $("llmModel").addEventListener("change", (e) => patchSettings({ llmModel: e.target.value.trim() }));
     $("llmBaseUrl").addEventListener("change", (e) => {
       patchSettings({ llmBaseUrl: e.target.value.trim() }).then(() => loadLlmModels());
     });
     $("llmApiKey").addEventListener("change", (e) => {
       patchSettings({ llmApiKey: e.target.value.trim() }).then(() => loadLlmModels());
     });
+    for (const btn of document.querySelectorAll(".llm-preset-btn")) {
+      btn.addEventListener("click", async () => {
+        const name = btn.dataset.name || "该服务";
+        const url = btn.dataset.url || "";
+        const model = btn.dataset.model || "";
+        const needKey = btn.dataset.needkey === "1";
+        for (const b of document.querySelectorAll(".llm-preset-btn")) {
+          b.classList.toggle("primary", b === btn);
+          b.classList.toggle("secondary", b !== btn);
+        }
+        $("llmBaseUrl").value = url;
+        $("llmModel").value = model;
+        const details = $("llm-api-details");
+        if (details) details.open = true;
+        const hintEl = $("llm-guide-step-hint");
+        if (hintEl) {
+          hintEl.textContent = needKey
+            ? `已填入 ${name} 地址与推荐模型 (${model})：粘贴你的 API 密钥后，点下方「试说一句」即可验证生效`
+            : `已填入 ${name}（无需密钥）：确保本机 Ollama 已启动，直接点下方「试说一句」即可`;
+        }
+        await patchSettings({ llmEnabled: true, llmBaseUrl: url, llmModel: model });
+        await loadLlmModels();
+        if (needKey && !$("llmApiKey").value.trim()) {
+          $("llmApiKey").focus();
+        }
+      });
+    }
     $("computerUseEnabled")?.addEventListener("change", (e) => {
       patchSettings({ computerUseEnabled: e.target.checked }).then(() => refreshComputerStatus());
     });
@@ -2001,9 +2294,18 @@
           const shot = data.host?.screenCapture ? "截屏就绪" : "仅AX模式";
           badge.textContent = data.enabled ? `已就绪 · ${shot}` : `已关闭 · ${shot}`;
           badge.className = data.enabled ? "ax-badge ok" : "ax-badge";
+          const permBtn = $("btn-cu-screen-perm");
+          if (permBtn) {
+            permBtn.style.display = data.host?.screenCapture ? "none" : "inline-flex";
+          }
         }
       } catch {}
     }
+    $("btn-cu-screen-perm")?.addEventListener("click", () => {
+      try {
+        window.webkit?.messageHandlers?.fanBridge?.postMessage({ type: "requestScreenCapture" });
+      } catch {}
+    });
     $("btn-cu-bench")?.addEventListener("click", async () => {
       const out = $("cu-bench-preview");
       if (out) out.textContent = "正在检测权限并运行本地延迟基准…";
@@ -2253,15 +2555,34 @@
       habit: "习惯"
     };
 
-    function ensureModelOption(modelId) {
-      if (!modelId) return;
-      const sel = $("llmModel");
-      const exists = Array.from(sel.options).some((o) => o.value === modelId);
-      if (!exists) {
-        const opt = document.createElement("option");
-        opt.value = modelId;
-        opt.textContent = modelId;
-        sel.appendChild(opt);
+    function renderLlmStatus(configured, source, needsKey = false) {
+      const pill = $("llm-status-pill");
+      const guide = $("llm-setup-guide");
+      const details = $("llm-api-details");
+      if (pill) {
+        pill.style.color = "";
+        pill.style.borderColor = "";
+        if (!current.llmEnabled) {
+          pill.textContent = "已关闭 · 本地台词";
+          pill.classList.remove("ok");
+        } else if (needsKey) {
+          pill.textContent = "还差 API 密钥";
+          pill.classList.remove("ok");
+          pill.style.color = "#ffd89b";
+          pill.style.borderColor = "rgba(255, 184, 108, 0.55)";
+        } else if (configured) {
+          pill.textContent = source === "magpie" ? "AI 已就绪（本机网关）✓" : "AI 已就绪 ✓";
+          pill.classList.add("ok");
+        } else {
+          pill.textContent = "未配置 · 基础功能可用";
+          pill.classList.remove("ok");
+        }
+      }
+      if (guide) {
+        guide.style.display = ((!configured || needsKey) && current.llmEnabled !== false) ? "flex" : "none";
+      }
+      if (details && needsKey) {
+        details.open = true;
       }
     }
 
@@ -2270,26 +2591,23 @@
         const res = await fetch("/llm/models");
         const data = await res.json();
         const models = Array.isArray(data.models) ? data.models : [];
-        if (models.length > 0) {
-          const sel = $("llmModel");
-          const saved = current.llmModel || data.activeModel || models[0];
-          sel.innerHTML = "";
+        renderLlmStatus(Boolean(data.configured), data.source || "none", Boolean(data.needsKey));
+        const mainDl = $("llm-model-list");
+        if (mainDl) {
+          mainDl.innerHTML = "";
           for (const m of models) {
             const opt = document.createElement("option");
             opt.value = m;
-            opt.textContent = m;
-            sel.appendChild(opt);
+            mainDl.appendChild(opt);
           }
-          ensureModelOption(saved);
-          sel.value = saved;
-          const dl = $("cu-model-list");
-          if (dl) {
-            dl.innerHTML = "";
-            for (const m of models) {
-              const opt = document.createElement("option");
-              opt.value = m;
-              dl.appendChild(opt);
-            }
+        }
+        const dl = $("cu-model-list");
+        if (dl) {
+          dl.innerHTML = "";
+          for (const m of models) {
+            const opt = document.createElement("option");
+            opt.value = m;
+            dl.appendChild(opt);
           }
         }
       } catch {}
@@ -2404,10 +2722,393 @@
       el.classList.toggle("ok", pct >= 75);
     }
 
+    let lastNotebookData = null;
+    let lastGraphData = null;
+    let selectedKgNodeId = null;
+
+    function shortLabel(str, max = 11) {
+      const s = String(str || "").trim();
+      return s.length > max ? s.slice(0, max - 1) + "…" : s;
+    }
+
+    function renderKnowledgeGraphSvg(graph, nb) {
+      const svg = $("kg-svg");
+      const countEl = $("kg-node-count");
+      if (!svg) return;
+
+      const CAT_META = {
+        routine: { label: "作息", color: "#5e5ce6" },
+        work: { label: "工作", color: "#32ade6" },
+        taste: { label: "品味", color: "#ff9f0a" },
+        bar: { label: "酒馆", color: "#ff375f" },
+        macos: { label: "macOS", color: "#0a84ff" }
+      };
+
+      const buckets = { routine: [], work: [], taste: [], bar: [], macos: [] };
+      const seenLabel = new Set();
+      const pushLeaf = (cat, leaf) => {
+        const key = `${cat}:${leaf.label}`;
+        if (seenLabel.has(key)) return;
+        seenLabel.add(key);
+        if (buckets[cat] && buckets[cat].length < 4) {
+          buckets[cat].push(leaf);
+        }
+      };
+
+      // 1. Structured graph facts (both local_graph & macos_iknow)
+      for (const f of (graph?.facts || [])) {
+        const cat = buckets[f.category] ? f.category : (f.source === "macos_iknow" ? "macos" : "bar");
+        pushLeaf(cat, {
+          id: f.id,
+          cat,
+          label: shortLabel(f.object, 12),
+          fullTitle: `${f.predicate} · ${f.object}`,
+          evidence: f.evidence || "",
+          confidence: f.confidence ?? 0.78,
+          source: f.source === "macos_iknow" ? "macOS 图谱" : "本地图谱",
+          dismissId: f.id,
+          isMacOs: f.source === "macos_iknow"
+        });
+      }
+
+      // 2. Enrich with top live local entities so the graph is rich even before long-term stats accumulate
+      const habits = nb?.habits || {};
+      const topApps = Object.entries(habits.recentApps || {}).sort((a, b) => b[1] - a[1]).slice(0, 2);
+      for (const [app, cnt] of topApps) {
+        pushLeaf("work", {
+          id: `entity:app:${app}`,
+          cat: "work",
+          label: shortLabel(app, 11),
+          fullTitle: `常开应用 · ${app}`,
+          evidence: `累计活跃 ${cnt} 次`,
+          confidence: 0.82,
+          source: "本地观测",
+          dismissId: null,
+          isMacOs: false
+        });
+      }
+      const topSong = (habits.favoriteSongs || [])[0];
+      if (topSong?.title) {
+        pushLeaf("taste", {
+          id: `entity:song:${topSong.title}`,
+          cat: "taste",
+          label: shortLabel(topSong.title, 10),
+          fullTitle: `常听曲目 · 《${topSong.title}》`,
+          evidence: topSong.artist ? `${topSong.artist} · 播放 ${topSong.plays || 1} 次` : `播放 ${topSong.plays || 1} 次`,
+          confidence: 0.84,
+          source: "本地观测",
+          dismissId: null,
+          isMacOs: false
+        });
+      }
+      const profList = Array.isArray(nb?.profile) ? nb.profile : [];
+      for (let i = 0; i < Math.min(2, profList.length); i++) {
+        pushLeaf("bar", {
+          id: `entity:profile:${i}`,
+          cat: "bar",
+          label: shortLabel(profList[i], 11),
+          fullTitle: `长期画像 · ${profList[i]}`,
+          evidence: "由小酒本蒸馏沉淀",
+          confidence: 0.88,
+          source: "小酒本",
+          dismissId: null,
+          profileIndex: i,
+          isMacOs: false
+        });
+      }
+
+      const activeCats = Object.keys(buckets).filter((c) => buckets[c].length > 0);
+      const totalLeaves = activeCats.reduce((acc, c) => acc + buckets[c].length, 0);
+      if (countEl) {
+        countEl.textContent = `${totalLeaves} 个节点`;
+      }
+
+      const W = 520;
+      const H = 276;
+      const CX = W / 2;
+      const CY = H / 2 + 6;
+      const SVG_NS = "http://www.w3.org/2000/svg";
+      svg.innerHTML = "";
+
+      const el = (tag, attrs = {}, text = "") => {
+        const node = document.createElementNS(SVG_NS, tag);
+        for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+        if (text) node.textContent = text;
+        return node;
+      };
+
+      const edgesLayer = el("g");
+      const nodesLayer = el("g");
+      svg.appendChild(edgesLayer);
+      svg.appendChild(nodesLayer);
+
+      const nodeMap = new Map();
+      const edgeEls = [];
+      const nodeEls = [];
+
+      // Center node
+      const days = nb?.stats?.totalDays ?? 1;
+      nodeMap.set("center", {
+        id: "center",
+        cat: "center",
+        color: "var(--accent)",
+        fullTitle: `达令 · 相伴第 ${days} 天`,
+        evidence: totalLeaves > 0
+          ? `当前图谱包含 ${totalLeaves} 个画像节点（${buckets.macos.length} 个来自 macOS 图谱）`
+          : "随着日常使用会自动生长出你的行为与偏好图谱",
+        source: "核心节点",
+        confidence: 1,
+        dismissId: null
+      });
+
+      const nCats = activeCats.length;
+      if (nCats === 0) {
+        // Minimal calm empty-state rings
+        edgesLayer.appendChild(el("circle", {
+          cx: CX, cy: CY, r: 74,
+          fill: "none", stroke: "var(--hairline)", "stroke-dasharray": "3 4"
+        }));
+      }
+
+      activeCats.forEach((cat, idx) => {
+        const meta = CAT_META[cat];
+        const baseAngle = -Math.PI / 2 + (idx * 2 * Math.PI) / nCats;
+        const hubDistX = nCats <= 2 ? 96 : 92;
+        const hubDistY = nCats <= 2 ? 56 : 64;
+        const hx = CX + Math.cos(baseAngle) * hubDistX;
+        const hy = CY + Math.sin(baseAngle) * hubDistY;
+        const hubId = `hub:${cat}`;
+
+        nodeMap.set(hubId, {
+          id: hubId,
+          cat,
+          color: meta.color,
+          fullTitle: `${meta.label}维度 · ${buckets[cat].length} 个节点`,
+          evidence: buckets[cat].map((l) => l.label).join(" · "),
+          source: cat === "macos" ? "macOS 图谱" : "本地图谱",
+          confidence: 0.9,
+          dismissId: null
+        });
+
+        // Edge center -> hub
+        const cEdge = el("path", {
+          class: "kg-edge" + (cat === "macos" ? " edge-macos" : ""),
+          d: `M ${CX} ${CY} Q ${(CX + hx) / 2} ${(CY + hy) / 2} ${hx.toFixed(1)} ${hy.toFixed(1)}`,
+          opacity: "0.52"
+        });
+        cEdge.dataset.from = "center";
+        cEdge.dataset.to = hubId;
+        cEdge.dataset.cat = cat;
+        edgesLayer.appendChild(cEdge);
+        edgeEls.push(cEdge);
+
+        const leaves = buckets[cat];
+        const spread = Math.min(1.15, 0.42 * Math.max(1, leaves.length - 1));
+        leaves.forEach((leaf, li) => {
+          const offset = leaves.length === 1 ? 0 : (-spread / 2) + (spread * li) / (leaves.length - 1);
+          const a = baseAngle + offset;
+          const distX = 184 + (li % 2) * 14;
+          const distY = 104 + (li % 2) * 8;
+          const lx = Math.max(58, Math.min(W - 58, CX + Math.cos(a) * distX));
+          const ly = Math.max(36, Math.min(H - 22, CY + Math.sin(a) * distY));
+
+          const midX = (hx + lx) / 2 + Math.cos(a + Math.PI / 2) * 6;
+          const midY = (hy + ly) / 2 + Math.sin(a + Math.PI / 2) * 6;
+          const lEdge = el("path", {
+            class: "kg-edge" + (leaf.isMacOs ? " edge-macos" : ""),
+            d: `M ${hx.toFixed(1)} ${hy.toFixed(1)} Q ${midX.toFixed(1)} ${midY.toFixed(1)} ${lx.toFixed(1)} ${ly.toFixed(1)}`,
+            opacity: String(Math.max(0.32, Math.min(0.85, (leaf.confidence || 0.7) * 0.78)).toFixed(2))
+          });
+          lEdge.dataset.from = hubId;
+          lEdge.dataset.to = leaf.id;
+          lEdge.dataset.cat = cat;
+          edgesLayer.appendChild(lEdge);
+          edgeEls.push(lEdge);
+
+          nodeMap.set(leaf.id, { ...leaf, color: meta.color, parentHub: hubId });
+
+          const g = el("g", { class: "kg-node" });
+          g.dataset.id = leaf.id;
+          g.dataset.cat = cat;
+          const r = leaf.isMacOs ? 7.5 : 6.5;
+          g.appendChild(el("circle", {
+            cx: lx.toFixed(1), cy: ly.toFixed(1), r: r + 3.5,
+            fill: meta.color, opacity: "0.14"
+          }));
+          g.appendChild(el("circle", {
+            cx: lx.toFixed(1), cy: ly.toFixed(1), r,
+            fill: meta.color, stroke: "var(--card-bg)", "stroke-width": "1.6"
+          }));
+          const onRight = lx >= CX;
+          const anchor = Math.abs(lx - CX) < 28 ? "middle" : (onRight ? "start" : "end");
+          const tx = anchor === "middle" ? lx : (onRight ? lx + 11 : lx - 11);
+          const ty = anchor === "middle" ? (ly < CY ? ly - 12 : ly + 17) : ly + 3.5;
+          g.appendChild(el("text", {
+            class: "kg-node-label",
+            x: tx.toFixed(1),
+            y: ty.toFixed(1),
+            "text-anchor": anchor
+          }, leaf.label));
+          nodesLayer.appendChild(g);
+          nodeEls.push(g);
+        });
+
+        // Hub node drawn above leaf edges
+        const hg = el("g", { class: "kg-node" });
+        hg.dataset.id = hubId;
+        hg.dataset.cat = cat;
+        hg.appendChild(el("circle", {
+          cx: hx.toFixed(1), cy: hy.toFixed(1), r: 15,
+          fill: "var(--card-bg)", stroke: meta.color, "stroke-width": "1.6"
+        }));
+        hg.appendChild(el("text", {
+          class: "kg-hub-label",
+          x: hx.toFixed(1), y: (hy + 3.5).toFixed(1),
+          "text-anchor": "middle"
+        }, meta.label));
+        nodesLayer.appendChild(hg);
+        nodeEls.push(hg);
+      });
+
+      // Center Hub drawn on top
+      const cg = el("g", { class: "kg-node" });
+      cg.dataset.id = "center";
+      cg.dataset.cat = "center";
+      cg.appendChild(el("circle", {
+        cx: CX, cy: CY, r: 29,
+        fill: "var(--accent)", opacity: "0.14"
+      }));
+      cg.appendChild(el("circle", {
+        cx: CX, cy: CY, r: 22,
+        fill: "var(--accent)", stroke: "var(--card-bg)", "stroke-width": "2"
+      }));
+      cg.appendChild(el("text", {
+        class: "kg-center-label",
+        x: CX, y: CY + 4,
+        "text-anchor": "middle"
+      }, "达令"));
+      nodesLayer.appendChild(cg);
+      nodeEls.push(cg);
+
+      function updateInspector(id) {
+        const info = nodeMap.get(id);
+        const titleEl = $("kg-insp-title");
+        const subEl = $("kg-insp-sub");
+        const actEl = $("kg-insp-actions");
+        if (!titleEl || !subEl || !actEl) return;
+
+        if (!info) {
+          titleEl.textContent = "点击图谱中的节点查看详情";
+          subEl.textContent = "悬停可高亮关联路径，支持逐条忽略";
+          actEl.innerHTML = "";
+          return;
+        }
+        titleEl.innerHTML = `<span class="kg-dot" style="background:${info.color || "var(--accent)"};"></span><span>${escapeHtml(info.fullTitle)}</span>`;
+        const confTxt = info.confidence && info.id !== "center" ? ` · 置信度 ${Math.round(info.confidence * 100)}%` : "";
+        subEl.textContent = `${info.evidence || "本地推断"}${confTxt}`;
+
+        actEl.innerHTML = "";
+        const srcBadge = document.createElement("span");
+        srcBadge.className = "fact-src";
+        srcBadge.textContent = info.source || "本地";
+        actEl.appendChild(srcBadge);
+
+        if (info.dismissId) {
+          const btn = document.createElement("button");
+          btn.className = "btn destructive";
+          btn.type = "button";
+          btn.textContent = "忽略";
+          btn.addEventListener("click", async () => {
+            const res = await fetch(`/memory/fact?id=${encodeURIComponent(info.dismissId)}`, { method: "DELETE" });
+            const data = await res.json();
+            selectedKgNodeId = null;
+            if (data?.notebook) renderNotebook(data.notebook);
+            if (data?.graph) renderProfileGraph(data.graph);
+            flashSaved();
+          });
+          actEl.appendChild(btn);
+        } else if (typeof info.profileIndex === "number") {
+          const btn = document.createElement("button");
+          btn.className = "btn destructive";
+          btn.type = "button";
+          btn.textContent = "移除";
+          btn.addEventListener("click", async () => {
+            const res = await fetch(`/memory/profile?index=${info.profileIndex}`, { method: "DELETE" });
+            const data = await res.json();
+            selectedKgNodeId = null;
+            if (data?.notebook) renderNotebook(data.notebook);
+            if (data?.graph) renderProfileGraph(data.graph);
+            flashSaved();
+          });
+          actEl.appendChild(btn);
+        }
+      }
+
+      function applyHighlight(focusId) {
+        if (!focusId || focusId === "center") {
+          for (const e of edgeEls) { e.classList.remove("dimmed", "highlighted"); }
+          for (const n of nodeEls) { n.classList.remove("dimmed"); }
+          return;
+        }
+        const info = nodeMap.get(focusId);
+        const keepNodes = new Set(["center", focusId]);
+        if (info?.parentHub) keepNodes.add(info.parentHub);
+        if (focusId.startsWith("hub:")) {
+          const cat = focusId.slice(4);
+          for (const [nid, ninfo] of nodeMap.entries()) {
+            if (ninfo.cat === cat) keepNodes.add(nid);
+          }
+        }
+        for (const n of nodeEls) {
+          n.classList.toggle("dimmed", !keepNodes.has(n.dataset.id));
+        }
+        for (const e of edgeEls) {
+          const active = keepNodes.has(e.dataset.from) && keepNodes.has(e.dataset.to);
+          e.classList.toggle("highlighted", active);
+          e.classList.toggle("dimmed", !active);
+        }
+      }
+
+      for (const n of nodeEls) {
+        const nid = n.dataset.id;
+        n.addEventListener("mouseenter", () => {
+          applyHighlight(nid);
+          if (!selectedKgNodeId) updateInspector(nid);
+        });
+        n.addEventListener("mouseleave", () => {
+          applyHighlight(selectedKgNodeId);
+          updateInspector(selectedKgNodeId);
+        });
+        n.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          selectedKgNodeId = selectedKgNodeId === nid ? null : nid;
+          applyHighlight(selectedKgNodeId);
+          updateInspector(selectedKgNodeId);
+        });
+      }
+
+      svg.addEventListener("click", () => {
+        selectedKgNodeId = null;
+        applyHighlight(null);
+        updateInspector(null);
+      });
+
+      if (selectedKgNodeId && nodeMap.has(selectedKgNodeId)) {
+        applyHighlight(selectedKgNodeId);
+        updateInspector(selectedKgNodeId);
+      } else {
+        selectedKgNodeId = null;
+        updateInspector(null);
+      }
+    }
+
     function renderProfileGraph(graph) {
       if (!graph) return;
+      lastGraphData = graph;
+      renderKnowledgeGraphSvg(graph, lastNotebookData);
       const enabled = Boolean(current.macosKnowledgeGraphEnabled);
       const statusRow = $("iknow-status-row");
+      const auditRow = $("iknow-audit-row");
       const summaryEl = $("iknow-summary");
       const badgeEl = $("iknow-badge");
       const btnFda = $("btn-iknow-fda");
@@ -2415,6 +3116,9 @@
 
       if (statusRow) {
         statusRow.style.display = enabled ? "" : "none";
+      }
+      if (auditRow) {
+        auditRow.style.display = enabled ? "" : "none";
       }
       if (enabled && badgeEl && summaryEl) {
         const mac = graph.macos;
@@ -2436,6 +3140,61 @@
           summaryEl.textContent = mac?.message || "当前系统暂无可读取图谱";
           if (btnFda) btnFda.style.display = "none";
           if (btnReveal) btnReveal.style.display = "none";
+        }
+
+        // Render transparent sync audit details
+        const macLines = Array.isArray(graph.macosPromptLines) ? graph.macosPromptLines : [];
+        const auditSum = $("iknow-audit-summary");
+        if (auditSum) {
+          auditSum.textContent = macLines.length > 0
+            ? `同步明细（已提取 ${macLines.length} 条 · 点击查看完整内容）`
+            : "同步明细（当前未提取任何系统条目）";
+        }
+        const macPromptEl = $("iknow-prompt-preview");
+        if (macPromptEl) {
+          if (macLines.length > 0) {
+            macPromptEl.textContent = macLines.join("\n");
+            macPromptEl.classList.remove("empty");
+          } else {
+            macPromptEl.textContent = "未提取到系统条目，不会向对话发送任何系统图谱数据。";
+            macPromptEl.classList.add("empty");
+          }
+        }
+        const srcEl = $("iknow-sources-list");
+        if (srcEl) {
+          const sources = Array.isArray(mac?.audit?.sources) ? mac.audit.sources : [];
+          srcEl.innerHTML = "";
+          if (sources.length === 0) {
+            srcEl.innerHTML = `<div class="audit-safe-note">尚未读取任何本机文件</div>`;
+          } else {
+            for (const s of sources) {
+              const row = document.createElement("div");
+              row.className = "audit-file-row";
+              const tbl = Array.isArray(s.tables) && s.tables.length > 0 ? ` · ${s.tables.slice(0, 2).join(", ")}` : "";
+              row.innerHTML = `<span class="audit-file-path" title="${escapeHtml(s.path)}">${escapeHtml(s.path)}</span><span>采样 ${s.rowsSampled} 行${escapeHtml(tbl)}</span>`;
+              srcEl.appendChild(row);
+            }
+          }
+        }
+        const safeNoteEl = $("iknow-safe-note");
+        if (safeNoteEl) {
+          const notAcc = Array.isArray(mac?.audit?.notAccessed) && mac.audit.notAccessed.length > 0
+            ? mac.audit.notAccessed.join(" · ")
+            : "短信正文 · 照片原图 · 通讯录手机号与邮箱 · 邮件内容";
+          const filt = Number(mac?.audit?.filteredPiiCount || 0);
+          safeNoteEl.textContent = `未访问：${notAcc}` + (filt > 0 ? `；已自动过滤 ${filt} 条非白名单/疑似隐私字段` : "");
+        }
+      }
+
+      const allPromptEl = $("all-prompt-preview");
+      if (allPromptEl) {
+        const allLines = Array.isArray(graph.promptLines) ? graph.promptLines : [];
+        if (allLines.length > 0) {
+          allPromptEl.textContent = allLines.join("\n");
+          allPromptEl.classList.remove("empty");
+        } else {
+          allPromptEl.textContent = "暂无画像文本";
+          allPromptEl.classList.add("empty");
         }
       }
 
@@ -2501,7 +3260,10 @@
       try {
         const res = await fetch("/memory");
         const data = await res.json();
-        if (data?.notebook) renderNotebook(data.notebook);
+        if (data?.notebook) {
+          lastNotebookData = data.notebook;
+          renderNotebook(data.notebook);
+        }
         if (data?.graph) renderProfileGraph(data.graph);
         if (data?.cacheStats) renderCacheStats(data.cacheStats);
       } catch {}
@@ -2602,7 +3364,9 @@
         });
         const data = await res.json();
         if (data?.ok && data.line) {
-          box.textContent = `醺儿：「${data.line}」`;
+          box.textContent = data.localOnly
+            ? `醺儿（本地台词）：「${data.line}」\n${data.hint || ""}`
+            : `醺儿：「${data.line}」`;
           box.classList.add("show");
           if (data.cacheStats) renderCacheStats(data.cacheStats);
           void loadNotebook();
