@@ -44,6 +44,13 @@ import {
 import { scanMacOsKnowledgeGraph } from "./iknow.ts";
 import { checkAntigravityStatus } from "./antigravity.ts";
 import {
+  captureSessionOrigin,
+  inferAppHintsForAgent,
+  isAgentHostApp,
+  resolveJumpTargetForAgent,
+  type WorkWindowOrigin
+} from "./jump.ts";
+import {
   ACHIEVEMENTS,
   COCKTAILS,
   GALLERY_BY_FILE,
@@ -748,48 +755,6 @@ let herdrConnected = false;
 let activeJumpTarget: JumpTarget | null = null;
 const lastHerdrBlockedSet = new Set<string>();
 
-function inferAppHintsForAgent(agentOrSource: string, explicitApp?: string): string[] {
-  const hints: string[] = [];
-  if (explicitApp && explicitApp.trim()) {
-    hints.push(explicitApp.trim());
-  }
-  const low = String(agentOrSource || "").toLowerCase();
-  if (low.includes("t3code") || low.includes("t3 code") || low === "t3") {
-    hints.push("T3 Code (Beta)", "T3 Code");
-  } else if (low.includes("antigravity") || low === "agy" || low.includes("agy-cli")) {
-    hints.push("Antigravity");
-  } else if (low.includes("cursor")) {
-    hints.push("Cursor");
-  } else if (low.includes("windsurf")) {
-    hints.push("Windsurf");
-  } else if (low.includes("vscode") || low === "code" || low.includes("copilot")) {
-    hints.push("Visual Studio Code", "Code");
-  } else if (low.includes("zed")) {
-    hints.push("Zed");
-  } else if (low.includes("xcode")) {
-    hints.push("Xcode");
-  } else if (low.includes("claude-desktop") || low === "claude desktop") {
-    hints.push("Claude");
-  } else if (
-    low.includes("herdr") ||
-    low.includes("kitty") ||
-    low.includes("claude") ||
-    low.includes("codex") ||
-    low.includes("pi") ||
-    low.includes("omp") ||
-    low.includes("opencode") ||
-    low.includes("gemini") ||
-    low.includes("shell") ||
-    low.includes("git") ||
-    low.includes("terminal")
-  ) {
-    hints.push("kitty", "Ghostty", "WezTerm", "iTerm2", "Warp", "Terminal");
-  } else if (agentOrSource.trim()) {
-    hints.push(agentOrSource.trim());
-  }
-  return [...new Set(hints)];
-}
-
 let lastJumpTarget: JumpTarget | null = null;
 
 function getActiveJumpTarget(): JumpTarget | null {
@@ -810,7 +775,10 @@ function getRecentJumpTarget(maxAgeMs = 15 * 60 * 1000): JumpTarget | null {
   return null;
 }
 
-function isFocusedOnAppHints(appHints: string[]): boolean {
+function isFocusedOnAppHints(appHints: string[], bundleId?: string): boolean {
+  if (bundleId && focusedBundleId && focusedBundleId.toLowerCase() === bundleId.toLowerCase()) {
+    return true;
+  }
   if (!focusedAppName || appHints.length === 0) return false;
   const cur = focusedAppName.toLowerCase();
   return appHints.some((h) => {
@@ -832,8 +800,8 @@ function armJumpTarget(params: {
   if (params.appHints.length === 0 && !params.herdrPaneId) return;
   // Don't nag user to jump to the exact window/pane they are already looking at!
   if (params.herdrPaneId) {
-    if (params.alreadyFocusedPane && isFocusedOnAppHints(params.appHints)) return;
-  } else if (isFocusedOnAppHints(params.appHints)) {
+    if (params.alreadyFocusedPane && isFocusedOnAppHints(params.appHints, params.bundleId)) return;
+  } else if (isFocusedOnAppHints(params.appHints, params.bundleId)) {
     return;
   }
 
@@ -889,7 +857,10 @@ let musicPausedSinceAt = Date.now();
 // Focused-app scene awareness, AFK sleep/wake & deep-flow protection
 type AppScene = "coding" | "review" | "research" | "chat" | "browser" | "media" | "design_write" | "game" | "other";
 let focusedAppName = "";
+let focusedBundleId = "";
+let focusedWindowTitle = "";
 let focusedAppScene: AppScene = "other";
+let lastWorkWindow: WorkWindowOrigin | null = null;
 let lastSceneBubbleAt = 0;
 let userIdleSec = 0;
 let isUserAfk = false;
@@ -2351,12 +2322,22 @@ function handleEvent(ev: Record<string, any>) {
       const prevScene = focusedAppScene;
       const nextScene = classifyAppScene(appName, bundleId, title);
       focusedAppName = appName;
+      focusedBundleId = bundleId;
+      focusedWindowTitle = title;
       focusedAppScene = nextScene;
+      if (isAgentHostApp(appName, bundleId)) {
+        lastWorkWindow = {
+          appName,
+          bundleId: bundleId || undefined,
+          titleHint: title || undefined,
+          capturedAt: Date.now()
+        };
+      }
       if (appName !== prevApp) {
         recordFocusedApp(appName);
       }
       // If user manually switched to the target window, dismiss the jump badge automatically
-      if (activeJumpTarget && !activeJumpTarget.herdrPaneId && isFocusedOnAppHints(activeJumpTarget.appHints)) {
+      if (activeJumpTarget && !activeJumpTarget.herdrPaneId && isFocusedOnAppHints(activeJumpTarget.appHints, activeJumpTarget.bundleId)) {
         activeJumpTarget = null;
       }
 
@@ -3218,11 +3199,22 @@ interface PendingMagpieSession {
   calls: number;
   totalDurationMs: number;
   lastStop: string;
+  origin?: WorkWindowOrigin;
 }
 
 const pendingMagpieSessions = new Map<string, PendingMagpieSession>();
 const alertedAgKeyBySession = new Map<string, string>();
 let settlingMagpie = false;
+
+function currentFocusedWindowSnapshot(now = Date.now()): WorkWindowOrigin | null {
+  if (!focusedAppName) return null;
+  return {
+    appName: focusedAppName,
+    bundleId: focusedBundleId || undefined,
+    titleHint: focusedWindowTitle || undefined,
+    capturedAt: now
+  };
+}
 
 function finalizeMagpieSessionDone(s: PendingMagpieSession) {
   const shortSess = s.session ? s.session.slice(0, 4) : "live";
@@ -3235,18 +3227,19 @@ function finalizeMagpieSessionDone(s: PendingMagpieSession) {
     fromMagpie: true
   });
 
-  const magpieHints = inferAppHintsForAgent(s.agent);
-  const labelName = s.agent.toLowerCase() === "antigravity" ? "Antigravity" : s.agent;
+  const target = resolveJumpTargetForAgent(s.agent, s.origin);
   armJumpTarget({
-    label: `${labelName} 完工`,
+    label: `${target.displayName} 完工`,
     reason: "done",
-    appHints: magpieHints,
+    appHints: target.appHints,
+    bundleId: target.bundleId,
+    titleHint: target.titleHint,
     ttlMs: 60000
   });
 
   const now = Date.now();
   const canSpeak = !wiggleActive && !seqTimer && !isUserAfk && (now - lastMagpieBubbleAt >= 18000);
-  if (!isFocusedOnAppHints(magpieHints) && canSpeak && !isInDeepFlow()) {
+  if (!isFocusedOnAppHints(target.appHints, target.bundleId) && canSpeak && !isInDeepFlow()) {
     lastMagpieBubbleAt = now;
     const totalSec = Math.max(1, Math.round(s.totalDurationMs / 1000));
     playSequence([
@@ -3255,8 +3248,8 @@ function finalizeMagpieSessionDone(s: PendingMagpieSession) {
     ]);
     speakLiving(
       "后台AI助手终于把任务全部跑完了",
-      `${labelName} 刚把一整轮任务跑完（共 ${s.calls} 步，累计耗时 ${totalSec} 秒），自然提醒朋友点一下醺儿切回去看看`,
-      `🍷 ${labelName} 终于跑完啦！点我一下切回去验收～`,
+      `${target.displayName} 刚把一整轮任务跑完（共 ${s.calls} 步，累计耗时 ${totalSec} 秒），自然提醒朋友点一下醺儿切回去看看`,
+      `🍷 ${target.displayName} 终于跑完啦！点我一下切回去验收～`,
       "success",
       5200
     );
@@ -3456,15 +3449,19 @@ async function syncMagpieUsage() {
 
     // Smart non-spammy reactions to meaningful Magpie events
     const canSpeak = !wiggleActive && !seqTimer && !isUserAfk && (now - lastMagpieBubbleAt >= 20000);
-    const magpieHints = inferAppHintsForAgent(r.agent);
+    const prevSess = pendingMagpieSessions.get(id);
+    const sessionOrigin = prevSess?.origin ?? captureSessionOrigin(currentFocusedWindowSnapshot(now), lastWorkWindow, now);
     if (r.isError) {
       errorStreak += 1;
       recordError();
       pendingMagpieSessions.delete(id);
+      const errTarget = resolveJumpTargetForAgent(r.agent, sessionOrigin);
       armJumpTarget({
-        label: `${r.agent} 报错`,
+        label: `${errTarget.displayName} 报错`,
         reason: "error",
-        appHints: magpieHints
+        appHints: errTarget.appHints,
+        bundleId: errTarget.bundleId,
+        titleHint: errTarget.titleHint
       });
       if (canSpeak) {
         lastMagpieBubbleAt = now;
@@ -3475,8 +3472,8 @@ async function syncMagpieUsage() {
         ]);
         speakLiving(
           "AI助手请求出错了",
-          `助手 ${r.agent} 报错：${errShort}`,
-          lineFor("magpie_error", { agent: r.agent, err: errShort }),
+          `助手 ${errTarget.displayName} 报错：${errShort}`,
+          lineFor("magpie_error", { agent: errTarget.displayName, err: errShort }),
           "error",
           5200
         );
@@ -3484,7 +3481,6 @@ async function syncMagpieUsage() {
     } else if (!alreadySettledAg) {
       errorStreak = 0;
       // Record active turn into pendingMagpieSessions — completion is ONLY announced once the full task truly settles!
-      const prevSess = pendingMagpieSessions.get(id);
       pendingMagpieSessions.set(id, {
         key: id,
         agent: r.agent,
@@ -3494,7 +3490,8 @@ async function syncMagpieUsage() {
         lastRowAt: now,
         calls: (prevSess?.calls || 0) + 1,
         totalDurationMs: (prevSess?.totalDurationMs || 0) + r.durationMs,
-        lastStop: r.upstreamStop || ""
+        lastStop: r.upstreamStop || "",
+        origin: sessionOrigin
       });
 
       if (r.swapped && canSpeak && !isInDeepFlow()) {
