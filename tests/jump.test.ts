@@ -3,6 +3,7 @@ import {
   captureSessionOrigin,
   inferAppHintsForAgent,
   isAgentHostApp,
+  isAntigravityFamilyAgent,
   pickFocusJumpTarget,
   resolveJumpTargetForAgent,
   type JumpTargetRecord,
@@ -198,5 +199,48 @@ describe("Origin Window Binding & Jump-Back Resolution", () => {
       nowMs: now
     });
     expect(picked?.id).toBe("done-1");
+  });
+
+  test("prevents cross-host misbinding between Antigravity GUI, agy CLI terminal, and T3 Code", () => {
+    const now = 1_700_000_000_000;
+    const kitty: WorkWindowOrigin = {
+      appName: "kitty",
+      bundleId: "net.kovidgoyal.kitty",
+      titleHint: "agy",
+      capturedAt: now - 3000
+    };
+    const agGui: WorkWindowOrigin = {
+      appName: "Antigravity",
+      bundleId: "com.google.antigravity",
+      titleHint: "fan-soule",
+      capturedAt: now
+    };
+    const t3: WorkWindowOrigin = {
+      appName: "T3 Code (Beta)",
+      bundleId: "com.t3tools.t3code",
+      capturedAt: now
+    };
+
+    // 1. User launches Antigravity GUI task and immediately switches to kitty or T3 Code:
+    //    must NOT bind Antigravity to kitty or T3 Code!
+    const agOriginInKitty = captureSessionOrigin(kitty, kitty, now, 35_000, "antigravity", kitty);
+    expect(agOriginInKitty).toBeUndefined();
+    expect(resolveJumpTargetForAgent("antigravity", agOriginInKitty).appHints).toEqual(["Antigravity"]);
+
+    const agOriginInT3 = captureSessionOrigin(t3, t3, now, 35_000, "antigravity", kitty);
+    expect(agOriginInT3).toBeUndefined();
+
+    // 2. User runs `agy` CLI in kitty and immediately switches to Antigravity GUI:
+    //    must bind to `lastTerminalWindow` (kitty), NOT Antigravity GUI!
+    const agyOrigin = captureSessionOrigin(agGui, agGui, now, 35_000, "agy", kitty);
+    expect(agyOrigin?.appName).toBe("kitty");
+    const agyTarget = resolveJumpTargetForAgent("agy", agyOrigin);
+    expect(agyTarget.displayName).toBe("agy · kitty");
+    expect(agyTarget.appHints).toEqual(["kitty"]);
+
+    // 3. Both `antigravity` and `agy` belong to Antigravity family for instant settle detection
+    expect(isAntigravityFamilyAgent("antigravity")).toBe(true);
+    expect(isAntigravityFamilyAgent("agy")).toBe(true);
+    expect(isAntigravityFamilyAgent("claude")).toBe(false);
   });
 });

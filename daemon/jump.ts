@@ -40,17 +40,92 @@ export interface FocusedWindowState {
 
 const TERMINAL_HINTS = ["kitty", "Ghostty", "WezTerm", "iTerm2", "Warp", "Terminal"];
 
+const TERMINAL_NAME_RE =
+  /\b(kitty|ghostty|wezterm|iterm|iterm2|terminal|warp|alacritty|hyper)\b/i;
+
+const TERMINAL_BUNDLE_RE =
+  /(net\.kovidgoyal\.kitty|com\.mitchellh\.ghostty|com\.github\.wez\.wezterm|com\.googlecode\.iterm2|com\.apple\.terminal|dev\.warp\.warp-stable|org\.alacritty|co\.zeit\.hyper)/i;
+
 const AGENT_HOST_NAME_RE =
   /\b(kitty|ghostty|wezterm|iterm|iterm2|terminal|warp|alacritty|hyper|cursor|vscode|visual studio code|code|antigravity|windsurf|xcode|zed|neovide|sublime|trae|intellij|pycharm|webstorm|goland|clion|android studio|t3 code|t3code|claude)\b/i;
 
 const AGENT_HOST_BUNDLE_RE =
   /(net\.kovidgoyal\.kitty|com\.mitchellh\.ghostty|com\.github\.wez\.wezterm|com\.googlecode\.iterm2|com\.apple\.terminal|dev\.warp\.warp-stable|com\.microsoft\.vscode|com\.todesktop\.230313mzl4w4u92|com\.apple\.dt\.xcode|com\.jetbrains\.|com\.t3tools\.t3code|antigravity|cursor|windsurf|zed|claude)/i;
 
+export function isTerminalApp(appName: string, bundleId?: string): boolean {
+  const name = appName.trim();
+  const bid = (bundleId || "").trim();
+  if (!name && !bid) return false;
+  return TERMINAL_NAME_RE.test(name) || TERMINAL_BUNDLE_RE.test(bid);
+}
+
 export function isAgentHostApp(appName: string, bundleId?: string): boolean {
   const name = appName.trim();
   const bid = (bundleId || "").trim();
   if (!name && !bid) return false;
   return AGENT_HOST_NAME_RE.test(name) || AGENT_HOST_BUNDLE_RE.test(bid);
+}
+
+export function isAntigravityFamilyAgent(agent: string): boolean {
+  const low = String(agent || "").trim().toLowerCase();
+  return low === "agy" || low.includes("agy-cli") || low.includes("agy_cli") || low.includes("antigravity");
+}
+
+function isCliTerminalAgent(agent: string): boolean {
+  const low = String(agent || "").trim().toLowerCase();
+  if (!low || low === "claude-desktop" || low === "claude desktop") return false;
+  return (
+    low === "agy" ||
+    low.includes("agy-cli") ||
+    low.includes("agy_cli") ||
+    low === "pi" ||
+    low === "omp" ||
+    low.includes("herdr") ||
+    low.includes("claude") ||
+    low.includes("codex") ||
+    low.includes("opencode") ||
+    low.includes("gemini") ||
+    low.includes("shell") ||
+    low.includes("git") ||
+    low.includes("terminal")
+  );
+}
+
+export function isOriginCompatibleWithAgent(
+  agent: string | undefined,
+  origin: Pick<WorkWindowOrigin, "appName" | "bundleId">
+): boolean {
+  const low = String(agent || "").trim().toLowerCase();
+  if (!low) return isAgentHostApp(origin.appName, origin.bundleId);
+
+  const appLow = origin.appName.trim().toLowerCase();
+  const bidLow = (origin.bundleId || "").trim().toLowerCase();
+
+  if (isCliTerminalAgent(low)) {
+    return isTerminalApp(origin.appName, origin.bundleId);
+  }
+  if (low.includes("antigravity")) {
+    return appLow.includes("antigravity") || bidLow.includes("antigravity");
+  }
+  if (low.includes("t3code") || low.includes("t3 code") || low === "t3") {
+    return appLow.includes("t3") || bidLow.includes("t3code");
+  }
+  if (low.includes("cursor")) {
+    return appLow.includes("cursor") || bidLow.includes("cursor") || bidLow.includes("230313mzl4w4u92");
+  }
+  if (low.includes("windsurf")) {
+    return appLow.includes("windsurf") || bidLow.includes("windsurf");
+  }
+  if (low.includes("vscode") || low === "code") {
+    return appLow.includes("code") || bidLow.includes("vscode");
+  }
+  if (low.includes("zed")) {
+    return appLow.includes("zed") || bidLow.includes("zed");
+  }
+  if (low.includes("xcode")) {
+    return appLow.includes("xcode") || bidLow.includes("xcode");
+  }
+  return isAgentHostApp(origin.appName, origin.bundleId);
 }
 
 export function inferAppHintsForAgent(agentOrSource: string, explicitApp?: string): string[] {
@@ -98,22 +173,35 @@ export function inferAppHintsForAgent(agentOrSource: string, explicitApp?: strin
 }
 
 /**
- * Bind a newly started agent session to the window where the user launched it:
- * 1. If the currently focused window is an agent host (terminal / IDE / Antigravity), bind it immediately.
- * 2. Otherwise, if the user switched away within `maxAgeMs` (e.g. hit Enter then jumped to Chrome
- *    before Magpie's 2s poll noticed the request), bind `lastWorkWindow`.
+ * Bind a newly started agent session to the compatible window where the user launched it:
+ * 1. If the currently focused window is compatible with `agent`, bind it immediately.
+ * 2. Otherwise check `lastWorkWindow` (and `lastTerminalWindow` for CLI agents) within `maxAgeMs`,
+ *    so switching from Antigravity -> kitty (or kitty/agy -> Antigravity) never cross-binds the wrong host!
  */
 export function captureSessionOrigin(
   currentFocused: WorkWindowOrigin | null,
   lastWorkWindow: WorkWindowOrigin | null,
   nowMs = Date.now(),
-  maxAgeMs = 35_000
+  maxAgeMs = 35_000,
+  agent?: string,
+  lastTerminalWindow?: WorkWindowOrigin | null
 ): WorkWindowOrigin | undefined {
-  if (currentFocused && isAgentHostApp(currentFocused.appName, currentFocused.bundleId)) {
+  if (currentFocused && isOriginCompatibleWithAgent(agent, currentFocused)) {
     return { ...currentFocused, capturedAt: nowMs };
   }
-  if (lastWorkWindow && nowMs - lastWorkWindow.capturedAt <= maxAgeMs) {
+  if (
+    lastWorkWindow &&
+    nowMs - lastWorkWindow.capturedAt <= maxAgeMs &&
+    isOriginCompatibleWithAgent(agent, lastWorkWindow)
+  ) {
     return { ...lastWorkWindow };
+  }
+  if (
+    lastTerminalWindow &&
+    nowMs - lastTerminalWindow.capturedAt <= maxAgeMs &&
+    isOriginCompatibleWithAgent(agent, lastTerminalWindow)
+  ) {
+    return { ...lastTerminalWindow };
   }
   return undefined;
 }

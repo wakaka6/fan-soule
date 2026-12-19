@@ -47,6 +47,8 @@ import {
   captureSessionOrigin,
   inferAppHintsForAgent,
   isAgentHostApp,
+  isAntigravityFamilyAgent,
+  isTerminalApp,
   matchesFocusedWindow,
   pickFocusJumpTarget,
   resolveJumpTargetForAgent,
@@ -893,6 +895,7 @@ let focusedBundleId = "";
 let focusedWindowTitle = "";
 let focusedAppScene: AppScene = "other";
 let lastWorkWindow: WorkWindowOrigin | null = null;
+let lastTerminalWindow: WorkWindowOrigin | null = null;
 let lastSceneBubbleAt = 0;
 let userIdleSec = 0;
 let isUserAfk = false;
@@ -1886,7 +1889,7 @@ function handleEvent(ev: Record<string, any>) {
             titleHint: ev.cwd ? shortLabel(String(ev.cwd)) : (ev.title ? String(ev.title) : undefined),
             capturedAt: Date.now()
           }
-        : captureSessionOrigin(currentFocusedWindowSnapshot(), lastWorkWindow);
+        : captureSessionOrigin(currentFocusedWindowSnapshot(), lastWorkWindow, Date.now(), 35_000, source || label, lastTerminalWindow);
       const jump = prevRec?.jump ?? {
         ...resolveJumpTargetForAgent(source || label, hookOrigin),
         herdrPaneId: ev.paneId ? String(ev.paneId) : undefined
@@ -1915,7 +1918,7 @@ function handleEvent(ev: Record<string, any>) {
             titleHint: ev.cwd ? shortLabel(String(ev.cwd)) : (ev.title ? String(ev.title) : undefined),
             capturedAt: Date.now()
           }
-        : captureSessionOrigin(currentFocusedWindowSnapshot(), lastWorkWindow);
+        : captureSessionOrigin(currentFocusedWindowSnapshot(), lastWorkWindow, Date.now(), 35_000, source || label, lastTerminalWindow);
       const jump = prevRec?.jump ?? {
         ...resolveJumpTargetForAgent(source || label, hookOrigin),
         herdrPaneId: ev.paneId ? String(ev.paneId) : undefined
@@ -1974,14 +1977,16 @@ function handleEvent(ev: Record<string, any>) {
     }
 
     case "approval_requested": {
-      upsertAgent(agentId, { label, source, status: "blocked", detail: ev.detail || "等你点 Approve" });
+      const prevRec = agents.get(agentId);
+      const { rec } = upsertAgent(agentId, { label, source, status: "blocked", detail: ev.detail || "等你点 Approve" });
+      const jump = prevRec?.jump ?? rec.jump;
       armJumpTarget({
         label: `${label} 等审批`,
         reason: "blocked",
-        appHints: inferAppHintsForAgent(source || label, ev.app),
-        bundleId: ev.bundleId ? String(ev.bundleId) : undefined,
-        titleHint: ev.cwd ? shortLabel(String(ev.cwd)) : (ev.title ? String(ev.title) : undefined),
-        herdrPaneId: ev.paneId ? String(ev.paneId) : undefined,
+        appHints: jump?.appHints?.length ? jump.appHints : inferAppHintsForAgent(source || label, ev.app),
+        bundleId: ev.bundleId ? String(ev.bundleId) : jump?.bundleId,
+        titleHint: ev.cwd ? shortLabel(String(ev.cwd)) : (ev.title ? String(ev.title) : jump?.titleHint),
+        herdrPaneId: ev.paneId ? String(ev.paneId) : jump?.herdrPaneId,
         ttlMs: 60000
       });
       playSequence([{ mood: "waiting_approval", gif: "fan_17.gif", durationMs: 660, oneShot: true }]);
@@ -2019,14 +2024,15 @@ function handleEvent(ev: Record<string, any>) {
 
       if (ev.isError) {
         errorStreak += 1;
-        upsertAgent(agentId, { label, source, status: "error", detail: ev.errorMessage || "执行出错", contextPct: latestContextPct ?? undefined });
+        const { rec } = upsertAgent(agentId, { label, source, status: "error", detail: ev.errorMessage || "执行出错", contextPct: latestContextPct ?? undefined });
+        const jump = rec.jump;
         armJumpTarget({
           label: `${label} 报错`,
           reason: "error",
-          appHints: inferAppHintsForAgent(source || label, ev.app),
-          bundleId: ev.bundleId ? String(ev.bundleId) : undefined,
-          titleHint: ev.cwd ? shortLabel(String(ev.cwd)) : (ev.title ? String(ev.title) : undefined),
-          herdrPaneId: ev.paneId ? String(ev.paneId) : undefined
+          appHints: jump?.appHints?.length ? jump.appHints : inferAppHintsForAgent(source || label, ev.app),
+          bundleId: ev.bundleId ? String(ev.bundleId) : jump?.bundleId,
+          titleHint: ev.cwd ? shortLabel(String(ev.cwd)) : (ev.title ? String(ev.title) : jump?.titleHint),
+          herdrPaneId: ev.paneId ? String(ev.paneId) : jump?.herdrPaneId
         });
         if (errorStreak >= 3) {
           playSequence([
@@ -2044,15 +2050,16 @@ function handleEvent(ev: Record<string, any>) {
         }
       } else {
         errorStreak = 0;
-        upsertAgent(agentId, { label, source, status: "done", detail: "刚完工", contextPct: latestContextPct ?? undefined });
+        const { rec } = upsertAgent(agentId, { label, source, status: "done", detail: "刚完工", contextPct: latestContextPct ?? undefined });
         if (type === "agent_end") {
+          const jump = rec.jump;
           armJumpTarget({
             label: `${label} 完工`,
             reason: "done",
-            appHints: inferAppHintsForAgent(source || label, ev.app),
-            bundleId: ev.bundleId ? String(ev.bundleId) : undefined,
-            titleHint: ev.cwd ? shortLabel(String(ev.cwd)) : (ev.title ? String(ev.title) : undefined),
-            herdrPaneId: ev.paneId ? String(ev.paneId) : undefined
+            appHints: jump?.appHints?.length ? jump.appHints : inferAppHintsForAgent(source || label, ev.app),
+            bundleId: ev.bundleId ? String(ev.bundleId) : jump?.bundleId,
+            titleHint: ev.cwd ? shortLabel(String(ev.cwd)) : (ev.title ? String(ev.title) : jump?.titleHint),
+            herdrPaneId: ev.paneId ? String(ev.paneId) : jump?.herdrPaneId
           });
           playSequence([
             { mood: "success", gif: "fan_29.gif", durationMs: 960, oneShot: true },
@@ -2388,12 +2395,16 @@ function handleEvent(ev: Record<string, any>) {
       focusedWindowTitle = title;
       focusedAppScene = nextScene;
       if (isAgentHostApp(appName, bundleId)) {
-        lastWorkWindow = {
+        const snap: WorkWindowOrigin = {
           appName,
           bundleId: bundleId || undefined,
           titleHint: title || undefined,
           capturedAt: Date.now()
         };
+        lastWorkWindow = snap;
+        if (isTerminalApp(appName, bundleId)) {
+          lastTerminalWindow = snap;
+        }
       }
       if (appName !== prevApp) {
         recordFocusedApp(appName);
@@ -3354,12 +3365,12 @@ async function checkSettledMagpieSessions() {
     );
 
     const activeAgCount = [...pendingMagpieSessions.values()].filter(
-      (x) => x.agent.toLowerCase().includes("antigravity") && (now - x.lastRowAt < 35_000)
+      (x) => isAntigravityFamilyAgent(x.agent) && (now - x.lastRowAt < 35_000)
     ).length;
 
     for (const [key, s] of [...pendingMagpieSessions.entries()]) {
       const quietMs = now - s.lastRowAt;
-      const isAg = s.agent.toLowerCase().includes("antigravity");
+      const isAg = isAntigravityFamilyAgent(s.agent);
 
       if (isAg && s.session) {
         const st = await checkAntigravityStatus(s.session);
@@ -3500,7 +3511,7 @@ async function syncMagpieUsage() {
     // Track cross-agent live state: while requests arrive, agent is WORKING (unless delayed Antigravity log for an already-settled step!)
     const shortSess = r.session ? r.session.slice(0, 4) : "live";
     const id = `magpie:${r.agent}:${shortSess}`;
-    const isAgRow = r.agent.toLowerCase().includes("antigravity");
+    const isAgRow = isAntigravityFamilyAgent(r.agent);
     let alreadySettledAg = false;
     if (!r.isError && isAgRow && r.session) {
       const stNow = await checkAntigravityStatus(r.session);
@@ -3510,7 +3521,9 @@ async function syncMagpieUsage() {
       }
     }
     const prevSess = pendingMagpieSessions.get(id);
-    const sessionOrigin = prevSess?.origin ?? captureSessionOrigin(currentFocusedWindowSnapshot(now), lastWorkWindow, now);
+    const sessionOrigin =
+      prevSess?.origin ??
+      captureSessionOrigin(currentFocusedWindowSnapshot(now), lastWorkWindow, now, 35_000, r.agent, lastTerminalWindow);
     const sessionJump = resolveJumpTargetForAgent(r.agent, sessionOrigin);
     upsertAgent(id, {
       label: `${r.agent}·${shortSess}`,
