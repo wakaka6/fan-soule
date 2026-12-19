@@ -23,6 +23,7 @@ const ERROR_RUN_STATUSES = new Set(["failed", "error"]);
 
 let sqliteSeeded = false;
 let lastDbStamp = "";
+let lastSqliteActive: T3CodeEvent[] = [];
 const seenRunStatus = new Map<string, string>();
 const seenPendingReqs = new Set<string>();
 
@@ -50,7 +51,7 @@ function pollT3Sqlite(): { active: T3CodeEvent[]; transitions: T3CodeEvent[] } {
 
   const stamp = `${getMtimeStamp(T3_SQLITE_PATH)}|${getMtimeStamp(T3_SQLITE_WAL_PATH)}`;
   if (sqliteSeeded && stamp === lastDbStamp) {
-    return { active, transitions };
+    return { active: lastSqliteActive, transitions };
   }
   lastDbStamp = stamp;
 
@@ -172,9 +173,11 @@ function pollT3Sqlite(): { active: T3CodeEvent[]; transitions: T3CodeEvent[] } {
       }
     }
 
+    lastSqliteActive = active;
     sqliteSeeded = true;
   } catch {
-    // Table may be busy or migrating; retry quietly on next tick
+    // Table may be busy or migrating; preserve last known active list and retry on next tick
+    return { active: lastSqliteActive, transitions };
   } finally {
     try {
       db?.close();

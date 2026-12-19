@@ -47,7 +47,12 @@ import {
   captureSessionOrigin,
   inferAppHintsForAgent,
   isAgentHostApp,
+  matchesFocusedWindow,
+  pickFocusJumpTarget,
   resolveJumpTargetForAgent,
+  type JumpTargetRecord,
+  type ResolvedJumpDescriptor,
+  type RunningAgentJump,
   type WorkWindowOrigin
 } from "./jump.ts";
 import {
@@ -398,6 +403,7 @@ interface AgentRecord {
   focused?: boolean;
   fromHerdr?: boolean;
   fromMagpie?: boolean;
+  jump?: ResolvedJumpDescriptor;
   gif: string;
 }
 
@@ -408,17 +414,7 @@ interface AnimStep {
   oneShot?: boolean;
 }
 
-export interface JumpTarget {
-  id: string;
-  label: string;
-  reason: "done" | "blocked" | "error";
-  appHints: string[];
-  bundleId?: string;
-  titleHint?: string;
-  herdrPaneId?: string;
-  createdAt: number;
-  expiresAt: number;
-}
+export type JumpTarget = JumpTargetRecord;
 
 interface PetSnapshot {
   mood: string;
@@ -757,6 +753,26 @@ const lastHerdrBlockedSet = new Set<string>();
 
 let lastJumpTarget: JumpTarget | null = null;
 
+function getFocusedWindowState() {
+  return { appName: focusedAppName, bundleId: focusedBundleId || undefined };
+}
+
+function collectRunningAgentJumps(): RunningAgentJump[] {
+  const out: RunningAgentJump[] = [];
+  for (const a of agents.values()) {
+    if ((a.status === "working" || a.status === "blocked") && a.jump) {
+      out.push({
+        id: a.id,
+        status: a.status,
+        updatedAt: a.lastUpdatedAt,
+        focusedPane: a.focused,
+        target: a.jump
+      });
+    }
+  }
+  return out;
+}
+
 function getActiveJumpTarget(): JumpTarget | null {
   if (!activeJumpTarget) return null;
   if (Date.now() >= activeJumpTarget.expiresAt) {
@@ -766,25 +782,37 @@ function getActiveJumpTarget(): JumpTarget | null {
   return activeJumpTarget;
 }
 
-function getRecentJumpTarget(maxAgeMs = 15 * 60 * 1000): JumpTarget | null {
-  const active = getActiveJumpTarget();
-  if (active) return active;
-  if (lastJumpTarget && Date.now() - lastJumpTarget.createdAt <= maxAgeMs) {
-    return lastJumpTarget;
-  }
-  return null;
+function resolveFocusJumpTarget(allowRecent: boolean): JumpTarget | null {
+  return pickFocusJumpTarget({
+    active: getActiveJumpTarget(),
+    running: collectRunningAgentJumps(),
+    lastJump: lastJumpTarget,
+    lastWorkWindow,
+    focused: getFocusedWindowState(),
+    allowRecent
+  });
 }
 
 function isFocusedOnAppHints(appHints: string[], bundleId?: string): boolean {
-  if (bundleId && focusedBundleId && focusedBundleId.toLowerCase() === bundleId.toLowerCase()) {
-    return true;
-  }
-  if (!focusedAppName || appHints.length === 0) return false;
-  const cur = focusedAppName.toLowerCase();
-  return appHints.some((h) => {
-    const hl = h.toLowerCase();
-    return cur === hl || cur.includes(hl) || hl.includes(cur);
-  });
+  return matchesFocusedWindow({ appHints, bundleId }, getFocusedWindowState());
+}
+
+function recordRunningJumpTarget(agentId: string, target: ResolvedJumpDescriptor, status: "working" | "blocked" = "working") {
+  if (target.appHints.length === 0 && !target.herdrPaneId) return;
+  const now = Date.now();
+  const suffix = status === "blocked" ? "等审批" : "思考中";
+  const base = target.displayName.trim() || "Agent";
+  lastJumpTarget = {
+    id: `running:${agentId}`,
+    label: (base.includes(suffix) ? base : `${base} ${suffix}`).slice(0, 26),
+    reason: status === "blocked" ? "blocked" : "working",
+    appHints: target.appHints,
+    bundleId: target.bundleId,
+    titleHint: target.titleHint ? target.titleHint.slice(0, 40) : undefined,
+    herdrPaneId: target.herdrPaneId,
+    createdAt: now,
+    expiresAt: now + 60_000
+  };
 }
 
 function armJumpTarget(params: {
@@ -798,15 +826,9 @@ function armJumpTarget(params: {
   ttlMs?: number;
 }) {
   if (params.appHints.length === 0 && !params.herdrPaneId) return;
-  // Don't nag user to jump to the exact window/pane they are already looking at!
-  if (params.herdrPaneId) {
-    if (params.alreadyFocusedPane && isFocusedOnAppHints(params.appHints, params.bundleId)) return;
-  } else if (isFocusedOnAppHints(params.appHints, params.bundleId)) {
-    return;
-  }
 
   const now = Date.now();
-  activeJumpTarget = {
+  const target: JumpTarget = {
     id: `${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     label: params.label.slice(0, 26),
     reason: params.reason,
@@ -817,7 +839,17 @@ function armJumpTarget(params: {
     createdAt: now,
     expiresAt: now + (params.ttlMs ?? 45000)
   };
-  lastJumpTarget = activeJumpTarget;
+  // Always remember the latest AI target for Cmd+. even if the user was watching it finish!
+  lastJumpTarget = target;
+
+  // Don't pop the floating alert pill if the user is already looking at that exact window/pane
+  if (params.herdrPaneId) {
+    if (params.alreadyFocusedPane && isFocusedOnAppHints(params.appHints, params.bundleId)) return;
+  } else if (isFocusedOnAppHints(params.appHints, params.bundleId)) {
+    return;
+  }
+
+  activeJumpTarget = target;
 }
 
 // Magpie gateway auto-discovery & telemetry state
@@ -1800,9 +1832,13 @@ function upsertAgent(id: string, patch: Partial<AgentRecord> & { label?: string;
     focused: patch.focused ?? prev?.focused,
     fromHerdr: patch.fromHerdr ?? prev?.fromHerdr,
     fromMagpie: patch.fromMagpie ?? prev?.fromMagpie,
+    jump: patch.jump ?? prev?.jump,
     gif: statusChanged ? cloneGifForStatus(nextStatus) : (prev?.gif || cloneGifForStatus(nextStatus))
   };
   agents.set(id, rec);
+  if ((nextStatus === "working" || nextStatus === "blocked") && rec.jump) {
+    recordRunningJumpTarget(id, rec.jump, nextStatus);
+  }
   return { prev, rec, statusChanged };
 }
 
@@ -1842,7 +1878,20 @@ function handleEvent(ev: Record<string, any>) {
     case "agent_start":
     case "thinking": {
       const wasIdle = ![...agents.values()].some((a) => a.status === "working");
-      upsertAgent(agentId, { label, source, status: "working", detail: ev.detail || "思考中" });
+      const prevRec = agents.get(agentId);
+      const hookOrigin = ev.app
+        ? {
+            appName: String(ev.app),
+            bundleId: ev.bundleId ? String(ev.bundleId) : undefined,
+            titleHint: ev.cwd ? shortLabel(String(ev.cwd)) : (ev.title ? String(ev.title) : undefined),
+            capturedAt: Date.now()
+          }
+        : captureSessionOrigin(currentFocusedWindowSnapshot(), lastWorkWindow);
+      const jump = prevRec?.jump ?? {
+        ...resolveJumpTargetForAgent(source || label, hookOrigin),
+        herdrPaneId: ev.paneId ? String(ev.paneId) : undefined
+      };
+      upsertAgent(agentId, { label, source, status: "working", detail: ev.detail || "思考中", jump });
       if (wasIdle && !seqTimer) {
         // Wake up lift-head one-shot (fan_02) -> settles smoothly into desk chin-rest thinking (fan_25)!
         playSequence([{ mood: "thinking", gif: "fan_02.gif", durationMs: 1430, oneShot: true }]);
@@ -1858,12 +1907,25 @@ function handleEvent(ev: Record<string, any>) {
 
     case "tool_start": {
       const toolName = String(ev.toolName || "tool");
+      const prevRec = agents.get(agentId);
+      const hookOrigin = ev.app
+        ? {
+            appName: String(ev.app),
+            bundleId: ev.bundleId ? String(ev.bundleId) : undefined,
+            titleHint: ev.cwd ? shortLabel(String(ev.cwd)) : (ev.title ? String(ev.title) : undefined),
+            capturedAt: Date.now()
+          }
+        : captureSessionOrigin(currentFocusedWindowSnapshot(), lastWorkWindow);
+      const jump = prevRec?.jump ?? {
+        ...resolveJumpTargetForAgent(source || label, hookOrigin),
+        herdrPaneId: ev.paneId ? String(ev.paneId) : undefined
+      };
       if (toolName === "ask") {
-        upsertAgent(agentId, { label, source, status: "blocked", detail: ev.detail || "等待回答" });
+        upsertAgent(agentId, { label, source, status: "blocked", detail: ev.detail || "等待回答", jump });
         refreshMood(true);
         sendBubble(lineFor("waiting_approval"), "normal", 6500);
       } else {
-        upsertAgent(agentId, { label, source, status: "working", detail: `tool:${toolName}` });
+        upsertAgent(agentId, { label, source, status: "working", detail: `tool:${toolName}`, jump });
         refreshMood();
         if (currentMood !== "tool_calling") {
           currentMood = "tool_calling";
@@ -2894,6 +2956,12 @@ async function syncHerdr() {
 
     // Don't clobber rich tool detail from pi/omp extension if it updated in the last 3s
     const recentlyUpdatedByBridge = prev && !prev.fromHerdr && (Date.now() - prev.lastUpdatedAt < 3000);
+    const herdrJump: ResolvedJumpDescriptor = {
+      displayName: label,
+      appHints: inferAppHintsForAgent("herdr"),
+      titleHint: a.workspaceLabel || (a.cwd ? shortLabel(a.cwd) : undefined),
+      herdrPaneId: a.paneId
+    };
     if (!recentlyUpdatedByBridge) {
       upsertAgent(a.paneId, {
         label,
@@ -2901,11 +2969,13 @@ async function syncHerdr() {
         status: mappedStatus,
         detail: a.title || (mappedStatus === "blocked" ? "等你审批" : undefined),
         focused: a.focused,
-        fromHerdr: true
+        fromHerdr: true,
+        jump: herdrJump
       });
     } else if (prev) {
       prev.focused = a.focused;
       prev.label = label;
+      if (!prev.jump) prev.jump = herdrJump;
     }
 
     if (mappedStatus === "working" || mappedStatus === "blocked") {
@@ -3439,23 +3509,25 @@ async function syncMagpieUsage() {
         alreadySettledAg = true;
       }
     }
+    const prevSess = pendingMagpieSessions.get(id);
+    const sessionOrigin = prevSess?.origin ?? captureSessionOrigin(currentFocusedWindowSnapshot(now), lastWorkWindow, now);
+    const sessionJump = resolveJumpTargetForAgent(r.agent, sessionOrigin);
     upsertAgent(id, {
       label: `${r.agent}·${shortSess}`,
       source: "magpie",
       status: r.isError ? "error" : (alreadySettledAg ? "done" : "working"),
       detail: r.servedModel || r.model,
-      fromMagpie: true
+      fromMagpie: true,
+      jump: sessionJump
     });
 
     // Smart non-spammy reactions to meaningful Magpie events
     const canSpeak = !wiggleActive && !seqTimer && !isUserAfk && (now - lastMagpieBubbleAt >= 20000);
-    const prevSess = pendingMagpieSessions.get(id);
-    const sessionOrigin = prevSess?.origin ?? captureSessionOrigin(currentFocusedWindowSnapshot(now), lastWorkWindow, now);
     if (r.isError) {
       errorStreak += 1;
       recordError();
       pendingMagpieSessions.delete(id);
-      const errTarget = resolveJumpTargetForAgent(r.agent, sessionOrigin);
+      const errTarget = sessionJump;
       armJumpTarget({
         label: `${errTarget.displayName} 报错`,
         reason: "error",
@@ -3592,21 +3664,29 @@ function syncT3Code() {
   if (!snap.installed) return;
 
   const activeIds = new Set<string>();
+  let changed = false;
   for (const a of snap.active) {
     const id = `t3code:${a.threadId}`;
     activeIds.add(id);
-    upsertAgent(id, {
+    const { statusChanged } = upsertAgent(id, {
       label: a.label,
       source: "t3code",
       status: a.kind === "blocked" ? "blocked" : "working",
-      detail: a.detail
+      detail: a.detail,
+      jump: {
+        displayName: a.label || "T3 Code",
+        appHints: ["T3 Code (Beta)", "T3 Code"],
+        bundleId: "com.t3tools.t3code"
+      }
     });
+    if (statusChanged) changed = true;
     markActivity();
   }
 
   for (const [id, rec] of agents.entries()) {
     if (rec.source === "t3code" && !activeIds.has(id)) {
       agents.delete(id);
+      changed = true;
     }
   }
 
@@ -3614,6 +3694,11 @@ function syncT3Code() {
     if (tr.kind === "done" || tr.kind === "blocked" || tr.kind === "error") {
       notifyT3CodeTransition(tr.kind, tr.label, tr.detail);
     }
+  }
+
+  if (changed) {
+    refreshMood();
+    broadcastSnapshot();
   }
 }
 
@@ -4310,11 +4395,13 @@ const server = Bun.serve({
 
     if (url.pathname === "/jump/focus" && req.method === "POST") {
       const body = await req.json().catch(() => ({}));
-      const target = body?.allowRecent ? getRecentJumpTarget() : getActiveJumpTarget();
+      const target = resolveFocusJumpTarget(Boolean(body?.allowRecent));
       if (!target) {
         return Response.json({ ok: false, error: "no active jump target" });
       }
-      activeJumpTarget = null;
+      if (activeJumpTarget && activeJumpTarget.id === target.id) {
+        activeJumpTarget = null;
+      }
       let herdrFocused = false;
       if (target.herdrPaneId) {
         herdrFocused = await focusHerdrPane(target.herdrPaneId);

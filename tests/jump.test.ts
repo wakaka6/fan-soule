@@ -3,7 +3,10 @@ import {
   captureSessionOrigin,
   inferAppHintsForAgent,
   isAgentHostApp,
+  pickFocusJumpTarget,
   resolveJumpTargetForAgent,
+  type JumpTargetRecord,
+  type RunningAgentJump,
   type WorkWindowOrigin
 } from "../daemon/jump.ts";
 
@@ -86,5 +89,114 @@ describe("Origin Window Binding & Jump-Back Resolution", () => {
       capturedAt: now
     };
     expect(captureSessionOrigin(safariNow, staleWork, now)).toBeUndefined();
+  });
+
+  test("Cmd+. jumps back to background thinking AI without needing a floating pill", () => {
+    const now = 1_700_000_000_000;
+    const running: RunningAgentJump[] = [
+      {
+        id: "magpie:antigravity:a5ba",
+        status: "working",
+        updatedAt: now - 3000,
+        target: {
+          displayName: "agy · Ghostty",
+          appHints: ["Ghostty"],
+          bundleId: "com.mitchellh.ghostty",
+          titleHint: "fan-soule"
+        }
+      },
+      {
+        id: "t3code:thread-1",
+        status: "working",
+        updatedAt: now - 1000,
+        target: {
+          displayName: "T3·Fix auth",
+          appHints: ["T3 Code (Beta)", "T3 Code"],
+          bundleId: "com.t3tools.t3code"
+        }
+      }
+    ];
+
+    const chrome = { appName: "Google Chrome", bundleId: "com.google.Chrome" };
+    const fromChrome = pickFocusJumpTarget({
+      active: null,
+      running,
+      lastJump: null,
+      lastWorkWindow: null,
+      focused: chrome,
+      allowRecent: true,
+      nowMs: now
+    });
+    expect(fromChrome?.bundleId).toBe("com.t3tools.t3code");
+
+    const t3Focused = { appName: "T3 Code (Beta)", bundleId: "com.t3tools.t3code" };
+    const fromT3 = pickFocusJumpTarget({
+      active: null,
+      running,
+      lastJump: null,
+      lastWorkWindow: null,
+      focused: t3Focused,
+      allowRecent: true,
+      nowMs: now
+    });
+    expect(fromT3?.bundleId).toBe("com.mitchellh.ghostty");
+  });
+
+  test("falls back to recent lastWorkWindow during early thinking seconds before Magpie logs first row", () => {
+    const now = 1_700_000_000_000;
+    const lastWork: WorkWindowOrigin = {
+      appName: "Antigravity",
+      bundleId: "com.google.antigravity",
+      titleHint: "fan-soule",
+      capturedAt: now - 5000
+    };
+    const chrome = { appName: "Google Chrome", bundleId: "com.google.Chrome" };
+    const target = pickFocusJumpTarget({
+      active: null,
+      running: [],
+      lastJump: null,
+      lastWorkWindow: lastWork,
+      focused: chrome,
+      allowRecent: true,
+      nowMs: now
+    });
+    expect(target?.appHints).toEqual(["Antigravity"]);
+    expect(target?.bundleId).toBe("com.google.antigravity");
+  });
+
+  test("prefers explicit finished alert over running AI when both exist", () => {
+    const now = 1_700_000_000_000;
+    const activeDone: JumpTargetRecord = {
+      id: "done-1",
+      label: "Antigravity 完工",
+      reason: "done",
+      appHints: ["Antigravity"],
+      bundleId: "com.google.antigravity",
+      createdAt: now - 2000,
+      expiresAt: now + 50_000
+    };
+    const running: RunningAgentJump[] = [
+      {
+        id: "t3code:thread-2",
+        status: "working",
+        updatedAt: now - 500,
+        target: {
+          displayName: "T3 Code",
+          appHints: ["T3 Code (Beta)", "T3 Code"],
+          bundleId: "com.t3tools.t3code"
+        }
+      }
+    ];
+    const chrome = { appName: "Google Chrome", bundleId: "com.google.Chrome" };
+    const picked = pickFocusJumpTarget({
+      active: activeDone,
+      running,
+      lastJump: activeDone,
+      lastWorkWindow: null,
+      focused: chrome,
+      allowRecent: true,
+      nowMs: now
+    });
+    expect(picked?.id).toBe("done-1");
   });
 });

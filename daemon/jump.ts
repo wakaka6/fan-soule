@@ -10,6 +10,32 @@ export interface ResolvedJumpDescriptor {
   appHints: string[];
   bundleId?: string;
   titleHint?: string;
+  herdrPaneId?: string;
+}
+
+export interface JumpTargetRecord {
+  id: string;
+  label: string;
+  reason: "working" | "done" | "blocked" | "error";
+  appHints: string[];
+  bundleId?: string;
+  titleHint?: string;
+  herdrPaneId?: string;
+  createdAt: number;
+  expiresAt: number;
+}
+
+export interface RunningAgentJump {
+  id: string;
+  status: "working" | "blocked";
+  updatedAt: number;
+  focusedPane?: boolean;
+  target: ResolvedJumpDescriptor;
+}
+
+export interface FocusedWindowState {
+  appName: string;
+  bundleId?: string;
 }
 
 const TERMINAL_HINTS = ["kitty", "Ghostty", "WezTerm", "iTerm2", "Warp", "Terminal"];
@@ -121,4 +147,116 @@ export function resolveJumpTargetForAgent(
     displayName: baseName,
     appHints: inferAppHintsForAgent(agent)
   };
+}
+
+export function matchesFocusedWindow(
+  target: { appHints: string[]; bundleId?: string },
+  focused: FocusedWindowState
+): boolean {
+  if (target.bundleId && focused.bundleId && focused.bundleId.toLowerCase() === target.bundleId.toLowerCase()) {
+    return true;
+  }
+  const cur = focused.appName.trim().toLowerCase();
+  if (!cur || target.appHints.length === 0) return false;
+  return target.appHints.some((h) => {
+    const hl = h.trim().toLowerCase();
+    return Boolean(hl) && (cur === hl || cur.includes(hl) || hl.includes(cur));
+  });
+}
+
+function runningAgentToJumpTarget(r: RunningAgentJump, nowMs: number): JumpTargetRecord {
+  const suffix = r.status === "blocked" ? "等审批" : "思考中";
+  const base = r.target.displayName.trim() || "Agent";
+  const label = (base.includes(suffix) ? base : `${base} ${suffix}`).slice(0, 26);
+  return {
+    id: `running:${r.id}`,
+    label,
+    reason: r.status === "blocked" ? "blocked" : "working",
+    appHints: r.target.appHints,
+    bundleId: r.target.bundleId,
+    titleHint: r.target.titleHint ? r.target.titleHint.slice(0, 40) : undefined,
+    herdrPaneId: r.target.herdrPaneId,
+    createdAt: r.updatedAt,
+    expiresAt: nowMs + 60_000
+  };
+}
+
+function isRunningFocused(r: RunningAgentJump, focused: FocusedWindowState): boolean {
+  if (r.target.herdrPaneId) {
+    return Boolean(r.focusedPane) && matchesFocusedWindow(r.target, focused);
+  }
+  return matchesFocusedWindow(r.target, focused);
+}
+
+/**
+ * Pick the jump target when user invokes jump-back (pill click or Cmd+. hotkey):
+ * 1. Explicit unexpired alert (`active`)
+ * 2. Background running/blocked AI (not currently focused) — lets you jump right back to thinking AI!
+ * 3. Recent `lastJump` (within maxAgeMs) if not currently focused
+ * 4. Any running/blocked AI (even if app is focused, e.g. another Herdr pane)
+ * 5. Recent `lastWorkWindow` (within maxAgeMs) if not currently focused — covers early seconds before first telemetry row
+ * 6. Recent `lastJump` even if already focused
+ */
+export function pickFocusJumpTarget(params: {
+  active: JumpTargetRecord | null;
+  running: RunningAgentJump[];
+  lastJump: JumpTargetRecord | null;
+  lastWorkWindow: WorkWindowOrigin | null;
+  focused: FocusedWindowState;
+  allowRecent: boolean;
+  nowMs?: number;
+  maxAgeMs?: number;
+}): JumpTargetRecord | null {
+  const now = params.nowMs ?? Date.now();
+  const maxAgeMs = params.maxAgeMs ?? 15 * 60 * 1000;
+
+  if (params.active && now < params.active.expiresAt) {
+    return params.active;
+  }
+
+  const validRunning = [...params.running]
+    .filter((r) => r.target.appHints.length > 0 || Boolean(r.target.herdrPaneId))
+    .sort((a, b) => (a.status === "blocked" ? 0 : 1) - (b.status === "blocked" ? 0 : 1) || b.updatedAt - a.updatedAt);
+
+  const bgRunning = validRunning.find((r) => !isRunningFocused(r, params.focused));
+  if (bgRunning) {
+    return runningAgentToJumpTarget(bgRunning, now);
+  }
+
+  if (!params.allowRecent) return null;
+
+  const recentLast =
+    params.lastJump && now - params.lastJump.createdAt <= maxAgeMs ? params.lastJump : null;
+  if (recentLast && !matchesFocusedWindow(recentLast, params.focused)) {
+    return recentLast;
+  }
+
+  if (validRunning.length > 0) {
+    return runningAgentToJumpTarget(validRunning[0], now);
+  }
+
+  if (
+    params.lastWorkWindow &&
+    params.lastWorkWindow.appName.trim() &&
+    now - params.lastWorkWindow.capturedAt <= maxAgeMs
+  ) {
+    const lwTarget = {
+      appHints: [params.lastWorkWindow.appName.trim()],
+      bundleId: params.lastWorkWindow.bundleId
+    };
+    if (!matchesFocusedWindow(lwTarget, params.focused)) {
+      return {
+        id: `work:${params.lastWorkWindow.capturedAt}`,
+        label: params.lastWorkWindow.appName.trim().slice(0, 26),
+        reason: "working",
+        appHints: lwTarget.appHints,
+        bundleId: params.lastWorkWindow.bundleId,
+        titleHint: params.lastWorkWindow.titleHint ? params.lastWorkWindow.titleHint.slice(0, 40) : undefined,
+        createdAt: params.lastWorkWindow.capturedAt,
+        expiresAt: now + 60_000
+      };
+    }
+  }
+
+  return recentLast;
 }
