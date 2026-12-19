@@ -3,6 +3,23 @@
 All notable changes to **Fan Soule** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.4.0] - 2026-12-19
+
+### Added
+- **Durable Personal Agent Core (SQLite WAL)**: Persistent Pomodoro focus/break timers, absolute & recurring scheduled reminders, local todos, restart recovery watchdog, and a clean 6-tool orthogonal router layer.
+- **Local Behavioral Knowledge Graph & Opt-in macOS iKnow**: Zero-permission local habit & rhythm facts with PII stripping and dismiss/restore controls, plus opt-in macOS iKnow knowledge reader.
+- **Safety-Gated Computer Use**: Optional desktop automation support with hard-deny rules for destructive commands/auth apps, physical confirmation prompts for sensitive actions, and a `RepeatGuard` loop breaker.
+- **Origin-Window Binding & Smart `⌘.` Jump-Back**: Binds CLI/agent runs (including `agy` CLI, Ghostty/terminals, T3 Code, and Antigravity GUI) to their origin window with per-agent host isolation so `⌘.` jumps right back to running or finished tasks without misbinding.
+- **Music Choreography Rock-Hand Call (`fan_54.gif`)**: Optional rock-hand call GIF with beat-synced calibration.
+
+### Changed
+- **Optional AI Onboarding**: Removed hardcoded default LLM model and added clearer optional AI configuration onboarding in Settings.
+- **Unified Window Anchor Modes**: Removed legacy Kitty-specific anchor mode and automatically migrate existing configs to `focused`.
+
+### Fixed
+- **Spotlight Quick-Chat & IME Layering**: Fixed single-press hotkey activation and IME candidate window layering in the Spotlight chat bar.
+- **Active T3 Code & `agy` CLI Detection**: Preserved active T3 Code working state and included `agy` CLI in Antigravity turn-settle detection.
+
 ## [0.3.0] - 2026-12-18
 
 ### Added

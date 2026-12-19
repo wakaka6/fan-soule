@@ -1946,7 +1946,7 @@
               <div class="about-hero-meta">
                 <div class="about-hero-title">
                   <span>梵·醺儿</span>
-                  <span id="about-version-pill" class="version-pill">v0.3.0</span>
+                  <span id="about-version-pill" class="version-pill">v0.4.0</span>
                 </div>
                 <div class="about-hero-desc">Fan Soule · macOS 桌面陪伴</div>
               </div>
@@ -3527,7 +3527,7 @@
 
     async function triggerUpdateCheck() {
       renderUpdateState({
-        ...(updateState || { currentVersion: "0.3.0" }),
+        ...(updateState || { currentVersion: "0.4.0" }),
         status: "checking",
         message: "正在检查更新…"
       });
@@ -3541,7 +3541,7 @@
         if (data?.update) renderUpdateState(data.update);
       } catch (err) {
         renderUpdateState({
-          ...(updateState || { currentVersion: "0.3.0" }),
+          ...(updateState || { currentVersion: "0.4.0" }),
           status: "error",
           error: `请求失败：${err}`
         });
@@ -3564,7 +3564,7 @@
         }
       } catch (err) {
         renderUpdateState({
-          ...(updateState || { currentVersion: "0.3.0" }),
+          ...(updateState || { currentVersion: "0.4.0" }),
           status: "error",
           error: `安装失败：${err}`
         });

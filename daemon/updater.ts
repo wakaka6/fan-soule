@@ -155,7 +155,7 @@ function resolveCurrentVersion(rootDir: string): string {
   } catch {
     // ignore
   }
-  return "0.3.0";
+  return "0.4.0";
 }
 
 function resolveAppBundlePath(): { appBundlePath: string | null; canSelfUpdate: boolean } {
